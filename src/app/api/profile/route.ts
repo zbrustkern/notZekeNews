@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { recomputeInterestProfile, createBaselineProfile } from "@/lib/ranking/adaptation";
@@ -5,10 +6,9 @@ import { recomputeInterestProfile, createBaselineProfile } from "@/lib/ranking/a
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
-    const { searchParams } = new URL(request.url);
-    const readerId = searchParams.get("readerId") || "zeke";
-
     const profile = await repository.getLatestProfile(readerId);
     if (!profile) {
       const baseline = createBaselineProfile(readerId);
@@ -38,17 +38,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
-    let readerId = "zeke";
-    try {
-      const body = await request.json();
-      if (body?.readerId) {
-        readerId = body.readerId;
-      }
-    } catch {
-      // Body is optional; fallback to default reader "zeke"
-    }
-
     const updatedProfile = await recomputeInterestProfile(readerId);
 
     return NextResponse.json({

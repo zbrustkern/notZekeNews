@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { SteeringTier, InteractionEvent } from "@/lib/domain/types";
@@ -6,6 +7,8 @@ import crypto from "crypto";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { targetType, name, tier } = (await request.json()) as {
       targetType: "topic" | "source";
@@ -17,9 +20,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing targetType, name, or tier." }, { status: 400 });
     }
 
-    const prefs = (await repository.getPreferences("zeke")) || {
-      id: "pref_zeke",
-      readerId: "zeke",
+    const prefs = (await repository.getPreferences(readerId)) || {
+      id: "pref_" + readerId,
+      readerId,
       allowTopics: [],
       blockTopics: [],
       preferredSources: [],
@@ -56,7 +59,7 @@ export async function POST(request: NextRequest) {
     // Log steering interaction event
     const event: InteractionEvent = {
       id: `evt_steer_${crypto.randomUUID()}`,
-      readerId: "zeke",
+      readerId,
       sessionId: "session_web",
       eventType: tier === "over_index" ? "relevance_positive" : "relevance_negative",
       feedbackReason: `Steered ${targetType} '${trimmedName}' to ${tier}`,

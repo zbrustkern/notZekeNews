@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { reader } from "@/lib/reader";
+import { NextRequest, NextResponse } from "next/server";
 import { runCollection } from "@/lib/ingestion/collector";
 import { preseedSources } from "@/lib/ingestion/preseed";
 import { repository } from "@/lib/storage/sqlite-repository";
@@ -6,7 +7,9 @@ import { repository } from "@/lib/storage/sqlite-repository";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const existingSources = await repository.getSources(true);
 

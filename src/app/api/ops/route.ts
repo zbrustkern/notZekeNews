@@ -1,9 +1,12 @@
-import { NextResponse } from "next/server";
+import { reader } from "@/lib/reader";
+import { NextRequest, NextResponse } from "next/server";
 import { getSystemHealth } from "@/lib/ops/health";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const health = await getSystemHealth();
     return NextResponse.json(health);

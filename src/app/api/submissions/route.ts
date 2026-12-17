@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { Submission, Story, Article } from "@/lib/domain/types";
@@ -8,6 +9,8 @@ import crypto from "crypto";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { url, note } = await request.json();
 

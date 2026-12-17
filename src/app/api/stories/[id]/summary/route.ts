@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { generateStorySummary } from "@/lib/gemini/summary";
@@ -7,6 +8,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { id: storyId } = await params;
     const story = await repository.getStoryById(storyId);

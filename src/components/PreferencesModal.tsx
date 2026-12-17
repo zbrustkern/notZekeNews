@@ -19,6 +19,7 @@ import { Preference, Source, SteeringTier, TopicCategory } from "@/lib/domain/ty
 import { DiscoveredFeed } from "@/lib/ingestion/discover-feed";
 
 interface PreferencesModalProps {
+  pilot?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onUpdated: () => void;
@@ -38,7 +39,7 @@ const PRESET_SOURCES = [
   { name: "Nature News", url: "https://www.nature.com/nature.rss", category: "SCIENCE" as TopicCategory },
 ];
 
-export function PreferencesModal({ isOpen, onClose, onUpdated }: PreferencesModalProps) {
+export function PreferencesModal({ pilot, isOpen, onClose, onUpdated }: PreferencesModalProps) {
   const [activeTab, setActiveTab] = useState<"topics" | "sources">("topics");
   const [prefs, setPrefs] = useState<Preference | null>(null);
   const [sources, setSources] = useState<Array<Source & { steeringTier?: SteeringTier }>>([]);
@@ -444,6 +445,7 @@ export function PreferencesModal({ isOpen, onClose, onUpdated }: PreferencesModa
 
           {activeTab === "sources" && (
             <div className="space-y-5">
+              {!pilot && <>
               {/* Add by URL / Auto-Discovery Form */}
               <div className="bg-[#FAF8F3] p-4 border border-[#D5DDD3] rounded-md">
                 <div className="flex items-center space-x-1.5 text-xs font-bold text-[#182B33] uppercase tracking-wider mb-1.5">
@@ -561,6 +563,7 @@ export function PreferencesModal({ isOpen, onClose, onUpdated }: PreferencesModa
                 </div>
               </div>
 
+              </>}
               {/* Monitored Sources Table */}
               <div>
                 <div className="text-xs font-bold text-[#182B33] uppercase tracking-wider mb-2">
@@ -633,13 +636,13 @@ export function PreferencesModal({ isOpen, onClose, onUpdated }: PreferencesModa
                             </button>
                           </div>
 
-                          <button
+                          {!pilot && <button
                             onClick={() => handleDeleteSource(src.id, src.name)}
                             className="p-1.5 text-[#5D717B] hover:text-red-700 rounded transition-colors"
                             title="Unsubscribe"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </button>}
                         </div>
                       </div>
                     );

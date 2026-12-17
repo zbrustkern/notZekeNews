@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { Source, TopicCategory, SteeringTier } from "@/lib/domain/types";
@@ -6,10 +7,12 @@ import crypto from "crypto";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
     const sources = await repository.getSources(false);
-    const prefs = await repository.getPreferences("zeke");
+    const prefs = await repository.getPreferences(readerId);
     const steeredSources = prefs?.steeredSources || {};
 
     const enriched = sources.map((src) => ({
@@ -24,6 +27,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const body = await request.json();
     const { name, feedUrl, siteUrl, category, initialTier } = body as {
@@ -56,9 +61,9 @@ export async function POST(request: NextRequest) {
 
     // Save initial steering tier if specified
     if (initialTier && initialTier !== "neutral") {
-      const prefs = (await repository.getPreferences("zeke")) || {
-        id: "pref_zeke",
-        readerId: "zeke",
+      const prefs = (await repository.getPreferences(readerId)) || {
+        id: "pref_" + readerId,
+        readerId,
         allowTopics: [],
         blockTopics: [],
         preferredSources: [],
@@ -89,6 +94,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");

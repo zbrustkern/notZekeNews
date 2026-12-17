@@ -4,11 +4,12 @@ import React from "react";
 import { Plus, SlidersHorizontal } from "lucide-react";
 
 interface HeaderProps {
+  pilot?: boolean;
   onOpenAddLink: () => void;
   onOpenPreferences: () => void;
 }
 
-export function Header({ onOpenAddLink, onOpenPreferences }: HeaderProps) {
+export function Header({ pilot, onOpenAddLink, onOpenPreferences }: HeaderProps) {
   return (
     <header className="border-b border-[#182B33] pb-4 mb-5 sm:pb-6 sm:mb-8">
       <div className="flex items-center justify-between gap-3">
@@ -33,6 +34,7 @@ export function Header({ onOpenAddLink, onOpenPreferences }: HeaderProps) {
 
         {/* Header Actions */}
         <div className="flex items-center gap-1 sm:gap-4 flex-shrink-0">
+          {!pilot && <>
           <button
             onClick={onOpenAddLink}
             aria-label="Add a link"
@@ -46,6 +48,7 @@ export function Header({ onOpenAddLink, onOpenPreferences }: HeaderProps) {
             |
           </span>
 
+          </>}
           <button
             onClick={onOpenPreferences}
             aria-label="Preferences"

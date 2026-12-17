@@ -1,14 +1,17 @@
-import { NextResponse } from "next/server";
+import { reader } from "@/lib/reader";
+import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { scoreStory } from "@/lib/ranking/scorer";
 import { preseedSources } from "@/lib/ingestion/preseed";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
     let rawStories = await repository.getStories(60);
-    if (rawStories.length === 0) {
+    if (readerId === "zeke" && rawStories.length === 0) {
       try {
         const { added } = await preseedSources(false);
         if (added.length > 0) {
@@ -23,8 +26,8 @@ export async function GET() {
       }
     }
 
-    const preferences = await repository.getPreferences("zeke");
-    const profile = await repository.getLatestProfile("zeke");
+    const preferences = await repository.getPreferences(readerId);
+    const profile = await repository.getLatestProfile(readerId);
 
     // Score and filter stories
     const scoredStories = rawStories

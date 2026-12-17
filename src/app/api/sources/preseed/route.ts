@@ -1,8 +1,11 @@
-import { NextResponse } from "next/server";
+import { reader } from "@/lib/reader";
+import { NextRequest, NextResponse } from "next/server";
 import { preseedSources } from "@/lib/ingestion/preseed";
 import { pollSource } from "@/lib/ingestion/collector";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const result = await preseedSources(false);
 

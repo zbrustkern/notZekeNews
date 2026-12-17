@@ -1,3 +1,4 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { repository } from "@/lib/storage/sqlite-repository";
 import { InteractionEvent } from "@/lib/domain/types";
@@ -7,6 +8,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const readerId = await reader(request);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { id: storyId } = await params;
     const body = await request.json();
@@ -14,7 +17,7 @@ export async function POST(
 
     const event: InteractionEvent = {
       id: `evt_${crypto.randomUUID()}`,
-      readerId: "zeke",
+      readerId,
       sessionId: "session_web",
       eventType: feedbackType,
       storyId,
@@ -25,7 +28,10 @@ export async function POST(
 
     await repository.logEvent(event);
 
-    // If relevance feedback, adjust story ranking score immediately
+    // Shared stories must never be mutated by an individual pilot reader.
+    if (readerId !== "zeke") {
+      return NextResponse.json({ success: true, eventId: event.id });
+    }
     if (feedbackType === "relevance_positive") {
       const story = await repository.getStoryById(storyId);
       if (story) {

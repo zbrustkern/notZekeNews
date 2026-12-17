@@ -1,7 +1,10 @@
+import { reader } from "@/lib/reader";
 import { NextRequest, NextResponse } from "next/server";
 import { discoverFeed } from "@/lib/ingestion/discover-feed";
 
 export async function POST(request: NextRequest) {
+  const readerId = await reader(request, true);
+  if (typeof readerId !== "string") return readerId;
   try {
     const { url } = await request.json();
     if (!url || typeof url !== "string") {
