@@ -23,7 +23,11 @@ type Link =
   | { linked: true; device: string; version: number; profile: Profile | null }
   | { linked: false };
 type Action = "load" | "pair" | "save" | "logout";
-const account = "https://notzeke.com/aria";
+const local = location.origin === "http://localhost:4173";
+const issuer = local ? "http://localhost:3100" : "https://notzeke.com";
+const account = issuer + "/aria";
+const deviceKey = "aria.link.v1";
+
 export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
   const [link, setLink] = useState<Link>({ linked: false });
   const [busy, setBusy] = useState(true);
@@ -37,9 +41,20 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
     notify("");
     warn("");
     try {
-      const res = await fetch("/api/aria", {
+      const session = localStorage.getItem(deviceKey);
+      if (!session && action === "load") return;
+      if (!session && action !== "pair") {
+        setLink({ linked: false });
+        warn("Link this device again.");
+        return;
+      }
+      const res = await fetch(issuer + "/api/aria", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/json",
+          ...(session ? { Authorization: "Bearer " + session } : {}),
+        },
         cache: "no-store",
         redirect: "error",
         signal: AbortSignal.timeout(12000),
@@ -51,8 +66,14 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
             : {}),
         }),
       });
+      if (session !== localStorage.getItem(deviceKey)) {
+        setLink({ linked: false });
+        warn("Your device link changed in another window. Reload Aria.");
+        return;
+      }
       if (!res.ok) {
         if (res.status === 401) {
+          if (action !== "pair") localStorage.removeItem(deviceKey);
           setLink({ linked: false });
           warn(
             action === "pair"
@@ -66,7 +87,15 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
         else warn("Couldn’t reach your profile. Try again in a moment.");
         return;
       }
-      const result: Link = await res.json();
+      const { session: issued, ...result } = (await res.json()) as Link & {
+        session?: string;
+      };
+      if (action === "pair") {
+        if (!issued || !result.linked || !/^[\w-]{43}$/.test(issued))
+          throw new Error("Missing link");
+        localStorage.setItem(deviceKey, issued);
+      }
+      if (action === "logout") localStorage.removeItem(deviceKey);
       setLink(result);
       if (
         result.linked &&
@@ -92,6 +121,15 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
   }
   useEffect(() => {
     void request("load");
+    const changed = (event: StorageEvent) => {
+      if (event.key === deviceKey || event.key === null) {
+        setLink({ linked: false });
+        notify("");
+        warn("Your device link changed in another window. Reload Aria.");
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, []);
   return { link, busy, message, error, request, clear: () => notify("") };
 }

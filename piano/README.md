@@ -64,6 +64,6 @@ npm run build
 firebase deploy --project notzeke-prod --only hosting --config firebase.json --non-interactive
 ```
 
-The shared account backend deploys separately from the [NotZeke repository](https://github.com/zbrustkern/notzeke) through Firebase App Hosting. The site rewrites only /api/aria to that backend. The account page and code issuer live on notzeke.com. The session cookie is scoped to the profile API. New pieces require a matching update to the backend profile validator. No API keys or Firebase credentials belong in this client.
+The shared account backend deploys separately from the [NotZeke repository](https://github.com/zbrustkern/notzeke) through Firebase App Hosting. Aria calls https://notzeke.com/api/aria with a revocable device key stored in this browser. Only the registered origin can read cross-origin API responses. The account page and code issuer live on notzeke.com. Guest practice requires no profile request. New pieces require a matching update to the backend profile validator. No API keys or Firebase credentials belong in this client.
 
 For the browser profile test, start the account repository's demo Auth and Firestore emulators and its local Next server with emulator.env.example on port 3100. Serve the piano preview on port 4173. Run `node piano/checks/profile.cjs` from this repository root. This uses a synthetic Google identity in the emulator and checks device pairing, save, restore, disconnect and single use. Use localhost for both origins. Production accepts only the registered hostnames.
