@@ -1,0 +1,773 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Check,
+  History,
+  Minus,
+  Plus,
+  Piano,
+  Play,
+  RotateCcw,
+  Square,
+  X,
+  Music2,
+  UserRound,
+  Hand,
+  Timer,
+  Headphones,
+  Pointer,
+  ChevronUp,
+} from "lucide-react";
+import { pieces, timeline, nameOf, type Part } from "./music";
+import {
+  session,
+  accuracy,
+  playNote,
+  start,
+  tick,
+  type Mode,
+} from "./practice";
+import {
+  report,
+  readTakes,
+  saveTake,
+  replay,
+  clearTakes,
+  type Take,
+} from "./takes";
+import { MidiSetup, useMidi } from "./midi";
+import { Score } from "./Score";
+import { silence, sound, unlock } from "./sound";
+import { ProfilePanel, useProfile, type Preferences } from "./profile";
+import "./style.css";
+
+function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      aria-label={title}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <section>
+        <div className="modalheading">
+          <h2>{title}</h2>
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </section>
+    </dialog>
+  );
+}
+function Keyboard({
+  notes,
+  played,
+  press,
+}: {
+  notes: number[];
+  played: number | null;
+  press: (n: number) => void;
+}) {
+  // C2 through G5 covers every pitch in the collection, including the low waltz bass.
+  const keys = Array.from({ length: 44 }, (_, i) => 36 + i);
+  const white = keys.filter((n) => !nameOf(n).includes("#"));
+  return (
+    <div className="keys">
+      {keys.map((n) => {
+        const black = !white.includes(n);
+        const label = nameOf(n);
+        return (
+          <button
+            key={n}
+            aria-label={"Play " + label}
+            className={
+              (black ? "black" : "white") +
+              (played === n
+                ? notes.includes(n)
+                  ? " pressed"
+                  : " played"
+                : notes.includes(n)
+                  ? " target"
+                  : "")
+            }
+            style={
+              black
+                ? {
+                    left:
+                      ((white.indexOf(n - 1) + 1) * 100) / white.length + "%",
+                  }
+                : {}
+            }
+            onPointerDown={(e) => {
+              e.preventDefault();
+              press(n);
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) press(n);
+            }}
+          >
+            {notes.includes(n) ||
+            (label.startsWith("C") && !black) ||
+            played === n
+              ? label.replace("#", "♯")
+              : ""}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function App() {
+  const [piece, choose] = useState(pieces[0]);
+  const [part, setPart] = useState<Part>("Both");
+  const [mode, setMode] = useState<Mode>("Follow");
+  const [bpm, tempo] = useState(piece.tempo);
+  const [fingers, toggle] = useState(true);
+  const [keys, show] = useState(true);
+  const [modal, open] = useState("");
+  const [played, flash] = useState<number | null>(null);
+  const [stored, setStored] = useState(true);
+  const [s, render] = useState(() => session());
+  const live = useRef(s);
+  const [box, resize] = useState({ width: 0, height: 0 });
+  const frame = useRef<HTMLDivElement>(null);
+  const take = useRef<Take | undefined>(undefined);
+  const epoch = useRef(0);
+  const clearKey = useRef<number>(0);
+  const steps = useMemo(() => timeline(piece, part), [piece, part]);
+  const ms = 60000 / bpm;
+  const listen = s.status === "listening";
+  const active = s.status === "running" || listen;
+  const target = steps[s.index];
+  const remaining = target.pitches.filter((n) => !s.matched.includes(n));
+  const columns =
+    box.width >= 838 ? 4 : box.width >= 564 ? 3 : box.width >= 380 ? 2 : 1;
+  const rows = Math.max(
+    1,
+    Math.min(
+      4,
+      Math.ceil(piece.bars.length / columns),
+      Math.floor(box.height / 169),
+    ),
+  );
+  const size = columns * rows;
+  const first = Math.floor(target.bar / size) * size;
+  // A slow profile fetch must never interrupt practice or overwrite local choices.
+  const touched = useRef(false);
+  const currentPanel = useRef(modal);
+  currentPanel.current = modal;
+  function restore(p: Preferences) {
+    const work = pieces.find((x) => x.title === p.piece);
+    if (!work) return;
+    reset();
+    choose(work);
+    setPart(p.part);
+    setMode(p.mode);
+    tempo(p.bpm);
+    toggle(p.fingers);
+    show(p.keys);
+  }
+  const account = useProfile((p, paired) => {
+    if (!touched.current) restore(p);
+    else if (paired && currentPanel.current === "Profile") {
+      restore(p);
+      open("Profile");
+    }
+  });
+  const modalClose = () => {
+    open("");
+    account.clear();
+  };
+  const stats = report(s);
+  function reset(index = 0) {
+    silence();
+    take.current = undefined;
+    live.current = session(index);
+    render(live.current);
+    flash(null);
+    open("");
+  }
+  function seek(bar: number) {
+    const index = steps.findIndex((x) => x.bar === bar);
+    if (index >= 0) reset(index);
+  }
+  function beginTake(first: number, now: number) {
+    epoch.current = now;
+    take.current = {
+      version: 1,
+      piece: piece.title,
+      part,
+      bpm,
+      mode,
+      first,
+      recorded: Date.now(),
+      events: [],
+    };
+  }
+  function publish() {
+    const curr = live.current;
+    render({ ...curr });
+    if (curr.status === "done" && take.current) {
+      setStored(saveTake(take.current));
+      take.current = undefined;
+      open("Session complete");
+    }
+  }
+  function hit(note: number, now: number, via: "touch" | "midi") {
+    if (modal || listen || live.current.status === "done") return;
+    touched.current = true;
+    if (via === "touch") sound(note, 0.52);
+    flash(note);
+    clearTimeout(clearKey.current);
+    clearKey.current = window.setTimeout(() => flash(null), 320);
+    if (mode === "In tempo" && live.current.status === "ready") return;
+    if (!take.current) beginTake(live.current.index, now);
+    const prev = take.current!.events.at(-1)?.at ?? 0;
+    // Do not backdate a delayed MIDI event across a window already graded by the timer.
+    const at = Math.max(now - epoch.current, prev, live.current.clock);
+    take.current!.events.push({ note, at, via });
+    playNote(live.current, steps, note, ms, at);
+    publish();
+  }
+  const midi = useMidi((note, now) => hit(note, now, "midi"));
+  function run(preview: boolean) {
+    unlock();
+    const index = s.status === "done" ? 0 : s.index;
+    reset(index);
+    const now = performance.now();
+    if (!preview) beginTake(index, now);
+    else epoch.current = now;
+    live.current = start(live.current, steps, piece.meter, ms, 0, preview);
+    publish();
+  }
+  useEffect(() => {
+    if (!active) return;
+    const curr = live.current;
+    const stop = piece.bars.length * piece.meter;
+    let nextNote = curr.from;
+    let nextClick = curr.downbeat - piece.meter;
+    const update = () => {
+      if (curr !== live.current || curr.status === "done") return;
+      const now = performance.now() - epoch.current;
+      const beat = (now - curr.start) / ms;
+      if (listen) {
+        if (beat >= stop) {
+          reset(curr.from);
+          return;
+        }
+        while (
+          nextNote < steps.length &&
+          (steps[nextNote].beat - beat) * ms < 100
+        ) {
+          const event = steps[nextNote++];
+          for (const note of event.notes)
+            for (const n of note.pitches)
+              sound(
+                n,
+                note.length * ms * 0.00091,
+                ((event.beat - beat) * ms) / 1000,
+              );
+        }
+      } else {
+        while (nextClick < stop && (nextClick - beat) * ms < 100) {
+          sound(
+            nextClick % piece.meter === 0 ? 93 : 86,
+            0.04,
+            ((nextClick - beat) * ms) / 1000,
+            true,
+          );
+          nextClick++;
+        }
+      }
+      const index = curr.index,
+        prev = curr.beat;
+      tick(curr, steps, ms, now);
+      if (
+        curr.index !== index ||
+        curr.beat !== prev ||
+        live.current.status === "done"
+      )
+        publish();
+    };
+    const interval = setInterval(update, 16);
+    const hide = () => {
+      if (document.hidden) reset(curr.index);
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [active, listen, steps, ms]);
+  useLayoutEffect(() => {
+    const watcher = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      resize({ width: Math.floor(width), height: Math.floor(height) });
+    });
+    watcher.observe(frame.current!);
+    return () => watcher.disconnect();
+  }, []);
+  function panel(title: string) {
+    if (active) reset(s.index);
+    open(title);
+  }
+  const last = piece.bars.length;
+
+  const done = s.status === "done";
+  const count = s.status === "running" && s.beat < 0;
+  const status = count
+    ? "Count in · " + -s.beat
+    : listen
+      ? "Listening"
+      : done
+        ? "Complete"
+        : s.message ||
+          (mode === "Follow"
+            ? "Play the highlighted keys"
+            : "Press Start for a count-in");
+  const next = remaining
+    .slice()
+    .sort((a, b) => a - b)
+    .map(nameOf)
+    .join(" + ");
+  const score = accuracy(s);
+  return (
+    <main
+      onPointerDownCapture={() => {
+        touched.current = true;
+      }}
+      onKeyDownCapture={() => {
+        touched.current = true;
+      }}
+    >
+      <header>
+        <div className="inner">
+          <div className="brand">
+            <img src="/aria.svg" width="33" height="33" alt="" />
+            Aria
+          </div>
+          <nav>
+            <button className="here" onClick={() => panel("Practice settings")}>
+              <Music2 />
+              Practice
+            </button>
+            <button onClick={() => panel("Library")}>
+              <BookOpen />
+              Library
+            </button>
+            <button onClick={() => panel("History")}>
+              <History />
+              History
+            </button>
+            <button
+              aria-label="Profile"
+              className="profile-link"
+              onClick={() => panel("Profile")}
+            >
+              <UserRound />
+              <span>
+                {account.link.linked
+                  ? account.link.profile?.name || "Linked"
+                  : "Profile"}
+              </span>
+            </button>
+          </nav>
+          <button
+            className={"midi" + (midi.last ? " connected" : "")}
+            onClick={() => panel("Connect MIDI")}
+          >
+            <Piano />
+            <span>
+              {midi.last
+                ? midi.input?.name || "MIDI active"
+                : midi.input
+                  ? "Test MIDI"
+                  : "Connect MIDI"}
+            </span>
+            <i />
+          </button>
+        </div>
+      </header>
+      <div className="hero">
+        <div className="inner">
+          <div className="author">{piece.author}</div>
+          <button
+            className="title"
+            onClick={() => panel("Library")}
+            aria-label="Choose a piece"
+          >
+            <h1>{piece.title}</h1>
+            <ChevronDown />
+          </button>
+          <div className="meta">
+            {piece.key}
+            <b /> {piece.meter}/4 time <b />
+            {last} measures
+          </div>
+        </div>
+      </div>
+      <div className="controls">
+        <div className="inner">
+          <button
+            className="primary"
+            onClick={() => (active ? reset(s.index) : run(mode === "Follow"))}
+          >
+            {active ? (
+              <Square fill="currentColor" />
+            ) : (
+              <Play fill="currentColor" />
+            )}
+            {active ? "Stop" : mode === "Follow" ? "Listen" : "Start"}
+          </button>
+          {mode === "In tempo" && !active && (
+            <button aria-label="Listen" onClick={() => run(true)}>
+              <Headphones />
+            </button>
+          )}
+          <button onClick={() => reset()} aria-label="Restart piece">
+            <RotateCcw />
+          </button>
+          <div className="divide" />
+          <div className="tempo">
+            <button
+              disabled={active || bpm <= 40}
+              onClick={() => tempo(Math.max(40, bpm - 4))}
+              aria-label="Slower"
+            >
+              <Minus />
+            </button>
+            <button
+              disabled={active}
+              onClick={() => panel("Practice settings")}
+            >
+              {bpm} <small>BPM</small>
+            </button>
+            <button
+              disabled={active || bpm >= 144}
+              onClick={() => tempo(Math.min(144, bpm + 4))}
+              aria-label="Faster"
+            >
+              <Plus />
+            </button>
+          </div>
+          <div className="grow" />
+          <button onClick={() => panel("Practice settings")} className="mode">
+            <Timer />
+            {mode}
+            <ChevronDown />
+          </button>
+          <div className="divide" />
+          <button className="part" onClick={() => panel("Practice settings")}>
+            <Hand />
+            {part} <span>{part === "Both" ? "hands" : "hand"}</span>
+            <ChevronDown />
+          </button>
+          <button
+            className="toggle"
+            aria-label="Finger numbers"
+            aria-pressed={fingers}
+            onClick={() => toggle(!fingers)}
+          >
+            <Pointer />
+            <span>Fingering</span>
+          </button>
+        </div>
+      </div>
+      <div className="paper">
+        <div className="inner">
+          <div className="scoreline">
+            <span>
+              Measure <strong>{target.bar + 1}</strong> / {last}
+            </span>
+            <div className="progress">
+              {piece.bars.map((_, i) => (
+                <button
+                  key={i}
+                  aria-label={"Measure " + (i + 1)}
+                  className={i <= target.bar ? "filled" : ""}
+                  onClick={() => seek(i)}
+                />
+              ))}
+            </div>
+            <button
+              aria-label="Previous page"
+              disabled={!first}
+              onClick={() => seek(first - size)}
+            >
+              <ChevronLeft />
+            </button>
+            <span>
+              {Math.floor(first / size) + 1} / {Math.ceil(last / size)}
+            </span>
+            <button
+              aria-label="Next page"
+              disabled={first + size >= last}
+              onClick={() => seek(first + size)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+          <div className="scorebox" ref={frame}>
+            <Score
+              {...box}
+              state={s}
+              {...{ part, piece, steps, first, rows, columns, fingers }}
+              onSeek={seek}
+            />
+          </div>
+        </div>
+      </div>
+      <footer>
+        <div className="inner">
+          <div className="feedback">
+            <strong>
+              {done ? "Finished" : (listen ? "Playing" : "Next") + "   " + next}
+            </strong>
+            <span className={s.error ? "error" : ""} role="status">
+              {status}
+            </span>
+            <div className="grow" />
+            {score !== null && (
+              <span className="accuracy">
+                {score}% <span>accuracy</span>
+              </span>
+            )}
+            <button
+              onClick={() => show(!keys)}
+              aria-expanded={keys}
+              aria-label="Toggle keyboard"
+            >
+              <Piano />
+              <span>Keyboard</span>
+              {keys ? <ChevronDown /> : <ChevronUp />}
+            </button>
+          </div>
+          {keys && (
+            <Keyboard
+              notes={done ? [] : remaining}
+              played={played}
+              press={(n) => hit(n, performance.now(), "touch")}
+            />
+          )}
+        </div>
+      </footer>
+      {modal && (
+        <Modal title={modal} close={modalClose}>
+          {modal === "Profile" && (
+            <ProfilePanel
+              client={account}
+              settings={{ piece: piece.title, part, mode, bpm, fingers, keys }}
+              restore={restore}
+            />
+          )}
+          {modal === "Library" && (
+            <>
+              <p>
+                Two original studies and two public-domain themes arranged for
+                practice.
+              </p>
+              {pieces.map((p, i) => (
+                <div className="work" key={p.title}>
+                  <button
+                    onClick={() => {
+                      choose(p);
+                      tempo(p.tempo);
+                      reset();
+                    }}
+                  >
+                    <div className={"cover c" + i}>
+                      <Music2 />
+                    </div>
+                    <div>
+                      <h3>{p.title}</h3>
+                      <small>
+                        {p.author} · {p.bars.length} measures
+                      </small>
+                    </div>
+                    {piece === p ? <Check /> : <ChevronRight />}
+                  </button>
+                  <p>{p.description}</p>
+                  {p.source && (
+                    <a href={p.source} target="_blank" rel="noreferrer">
+                      {p.edition}
+                    </a>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+          {modal === "Connect MIDI" && (
+            <MidiSetup midi={midi} close={modalClose} />
+          )}
+          {modal === "Practice settings" && (
+            <>
+              <h3>Practice mode</h3>
+              <div className="switch">
+                {(["Follow", "In tempo"] as const).map((m) => (
+                  <button
+                    key={m}
+                    aria-pressed={m === mode}
+                    onClick={() => {
+                      if (m !== mode) {
+                        reset();
+                        setMode(m);
+                        open(modal);
+                      }
+                    }}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <p>
+                {mode === "Follow"
+                  ? "The score waits for you. Play highlighted notes together or one at a time. Listen previews the selected hand."
+                  : "Press Start and play after a one-bar count-in. The beat keeps going through mistakes. Tap the headphones icon to preview the piece."}
+              </p>
+              <h3>Hands</h3>
+              <div className="switch">
+                {(["Left", "Both", "Right"] as const).map((h) => (
+                  <button
+                    key={h}
+                    aria-pressed={h === part}
+                    onClick={() => {
+                      if (h !== part) {
+                        reset();
+                        setPart(h);
+                        open(modal);
+                      }
+                    }}
+                  >
+                    {h}
+                  </button>
+                ))}
+              </div>
+              <h3>Tempo · {bpm} BPM</h3>
+              <input
+                type="range"
+                aria-label="Tempo"
+                min="40"
+                max="144"
+                value={bpm}
+                onChange={(e) => tempo(+e.target.value)}
+              />
+              <p>
+                Tap a measure to begin there. Changing hands or mode starts a
+                new take. The last 20 completed takes stay in this browser.
+              </p>
+              <button className="primary" onClick={modalClose}>
+                Done
+              </button>
+            </>
+          )}
+          {modal === "Session complete" && (
+            <>
+              <h3>
+                {piece.title} · {score}% accuracy
+              </h3>
+              <p>
+                {stats.hits} correct · {stats.extras} extra · {stats.misses}{" "}
+                missed
+              </p>
+              {stats.meanOffset !== null && (
+                <p>
+                  Average timing error of {stats.meanOffset} ms for correct
+                  notes.
+                </p>
+              )}
+              <p>
+                {stored
+                  ? "Saved in this browser’s history."
+                  : "Couldn’t save this performance on this device."}
+              </p>
+              <button className="primary" onClick={() => reset(s.from)}>
+                Play again
+              </button>
+            </>
+          )}
+          {modal === "History" && <HistoryList />}
+        </Modal>
+      )}
+    </main>
+  );
+}
+
+function HistoryList() {
+  const [takes, update] = useState(readTakes);
+  return (
+    <>
+      <p>
+        {takes.length
+          ? "Regraded locally from your saved notes. Accuracy counts each correct note against all correct, missed and extra notes."
+          : "Complete a piece or a passage to see it here. Up to 20 takes stay on this device. No audio is recorded."}
+      </p>
+      {takes.map((t) => {
+        const piece = pieces.find((p) => p.title === t.piece);
+        if (!piece) return null;
+        const s = replay(t, piece);
+        const r = report(s);
+        const measure = timeline(piece, t.part)[t.first].bar + 1;
+        return (
+          <div className="work" key={t.recorded}>
+            <h3>
+              {t.piece} · {accuracy(s)}%
+            </h3>
+            <small>
+              {new Date(t.recorded).toLocaleString()} · {t.part} · from m.{" "}
+              {measure}
+            </small>
+            <p>
+              {t.mode}
+              {t.mode === "In tempo" ? " · " + t.bpm + " BPM" : ""} · {r.hits}{" "}
+              correct · {r.extras} extra · {r.misses} missed{" "}
+              {r.meanOffset === null
+                ? ""
+                : "· " + r.meanOffset + " ms mean error"}
+            </p>
+          </div>
+        );
+      })}
+      {takes.length > 0 && (
+        <button
+          onClick={() => {
+            if (confirm("Delete saved takes on this device?")) {
+              clearTakes();
+              update([]);
+            }
+          }}
+        >
+          Clear history
+        </button>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

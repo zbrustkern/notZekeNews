@@ -6,7 +6,7 @@ export default defineConfig({
     environment: "node",
     globals: true,
     fileParallelism: false,
-    exclude: [...configDefaults.exclude, ".next/**"],
+    exclude: [...configDefaults.exclude, ".next/**", "piano/**"],
   },
   resolve: {
     alias: {

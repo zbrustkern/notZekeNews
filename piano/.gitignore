@@ -1,0 +1,6 @@
+.firebase/
+# Personal review materials are local. The public repository includes the app and setup guide.
+docs/PROJECT.md
+docs/REVIEW-INSTRUCTIONS.md
+docs/GEMINI-REVIEW.md
+checks/review.cjs

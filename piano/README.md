@@ -1,0 +1,69 @@
+# Aria piano studio
+
+[Open Aria](https://notzeke-aria.web.app/) · [Link your NotZeke account](https://notzeke.com/aria)
+
+![Practice at 1024 × 768 in desktop Chrome](docs/ipad-preview.png)
+
+## First five minutes at a piano
+
+Aria is a public Firebase Hosting site. Use the link above or scan the code on the iPad. No sign-in or developer account is needed. Use the same browser each time for history.
+
+![Scan to open Aria](docs/ipad-qr.png)
+
+1. Install [MIDIWeb Browser](https://apps.apple.com/us/app/midiweb-browser/id6757226617) on iPadOS 17.6 or later. Power the piano and connect its USB TO HOST port to the iPad with a data cable. A USB-B piano and USB-C iPad typically take one USB-B to USB-C data cable. A Lightning iPad needs a compatible camera adapter. A piano with only five-pin MIDI OUT needs a USB MIDI interface. See [StepWise Piano's connection guide](https://stepwisepiano.app/en/guide/connect-ipad).
+2. In iPad Safari, open Aria and tap **Connect MIDI → Open in MIDIWeb**. If iPadOS blocks the handoff, paste the HTTPS URL directly in MIDIWeb. In desktop Chrome or Edge, open Aria directly. The on-screen keys work in Safari.
+3. In MIDIWeb, tap **Connect MIDI → Allow MIDI access** and grant permission. Select the physical input. Press middle C and look for **Received C4**. Setup notes never count toward a take. A virtual port name alone proves nothing.
+4. Return to practice. In **Stillwater**, try C3 and E4 together, then G4. In Follow mode you can play chord tones separately. Try a wrong note, then correct it. Use **Listen** for a synthesized preview and the circular arrow to reset. Keep the piano's sound on. Aria sends no MIDI back to it.
+5. For a short timing test, open **Library → Ode to Joy**, select **Right** and **In tempo**, and tap measure 8. Press **Start**, wait four clicks, play D4 on beat 1, C4 halfway between beats 2 and 3, then C4 on beat 3. Repeat once deliberately missing a note. Compare both takes in History. Selecting a measure or stopping starts fresh from that point.
+6. For full screen, bookmark the page in MIDIWeb with **Open Site as App**. For an iPad icon, open **Connect MIDI → Make an iPad Home Screen shortcut**. Copy the [MIDIWeb launch link](https://midiweb.app/developers/), create an Apple Shortcut with URL and Open URLs actions, then [add it to the Home Screen](https://support.apple.com/guide/shortcuts/add-a-shortcut-to-the-home-screen-apd735880972/ios). A plain Safari icon still has Safari's MIDI limitations.
+
+If no port appears, verify the data cable and piano MIDI mode. Try a powered hub if the iPad reports inadequate power. Reopen MIDIWeb and reselect the input. If all strikes sound delayed, use wired monitoring and note the device and cable before changing timing thresholds.
+
+## Optional profile
+
+Open [NotZeke](https://notzeke.com/aria) in Safari or a desktop browser. Sign in with Google through your existing NotZeke account, then select **Create a link code**. In Aria open **Profile**, paste the code within five minutes, and choose **Link profile**. Do not share the code. A second code replaces the first. Each linked browser has access to your Aria profile for seven days.
+
+Set up the piece, hands, mode, tempo, fingering and keyboard controls. Enter a display name, choose a practice goal and press **Save profile** to remember that setup. A linked browser restores saved settings when it opens Aria. If you start playing before the request finishes, use **Restore saved setup** when ready. Changing controls during practice leaves the saved setup alone until you save again. An outdated window must reload before overwriting newer settings.
+
+**Disconnect this device** signs this browser out of Aria. To invalidate all Aria devices, select **Manage linked devices** on the NotZeke pairing page. Performances stay in local browser History, including after disconnect. Clear History separately on a shared iPad. History from a different host such as the original preview remains on that host.
+
+## Instrument checks
+
+Record the iPad model, iPadOS and MIDIWeb versions, keyboard model, connection, and audio route. Test permission denial and recovery, a 20-note sequence, repeated keys, simultaneous chord tones, unplug and replug, rotation, and a full timed take. Check whether the count-in stays in sync over a minute. Note missed or duplicated strikes. Compare the completion report with History after a reload.
+
+## Development
+
+Run from the repository root with Node 20+ and npm.
+
+```sh
+cd piano
+npm ci
+npm test
+npm run build
+npm run preview -- --host 127.0.0.1
+```
+
+In a second terminal with Google Chrome installed, run the following from the repository root.
+
+```sh
+node piano/checks/smoke.cjs
+node piano/checks/smoke.cjs https://notzeke-aria.web.app/
+```
+
+The smoke test uses an ephemeral browser profile, synthetic Web MIDI input, touch emulation, and screenshots in /private/tmp. The app uses the Web MIDI API directly and requests access only on a button press. Over a LAN, a plain HTTP address generally lacks the secure context needed for Web MIDI. Use an HTTPS preview.
+
+### Deployment
+
+The client lives on the aria branch in the piano directory of notZekeNews. GitHub Actions tests the client and builds it. Release from a clean checkout of that branch using the Firebase CLI with an authorized project account. The nested configuration publishes only dist to notzeke-aria. The news application has its own root deployment configuration.
+
+```sh
+cd piano
+npm ci
+npm test
+npm run build
+firebase deploy --project notzeke-prod --only hosting --config firebase.json --non-interactive
+```
+
+The shared account backend deploys separately from the [NotZeke repository](https://github.com/zbrustkern/notzeke) through Firebase App Hosting. The site rewrites only /api/aria to that backend. The account page and code issuer live on notzeke.com. The session cookie is scoped to the profile API. New pieces require a matching update to the backend profile validator. No API keys or Firebase credentials belong in this client.
+
+For the browser profile test, start the account repository's demo Auth and Firestore emulators and its local Next server with emulator.env.example on port 3100. Serve the piano preview on port 4173. Run `node piano/checks/profile.cjs` from this repository root. This uses a synthetic Google identity in the emulator and checks device pairing, save, restore, disconnect and single use. Use localhost for both origins. Production accepts only the registered hostnames.
