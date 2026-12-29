@@ -54,6 +54,8 @@ function Diagnostics({ midi }: { midi: Instrument }) {
         </div>
       </div>
       <p className="fine">
+        Port · {midi.input?.connection || "Unreported"}
+        <br />
         Held keys · {notes.join(", ") || "None"}
         <br />
         Sustain ·{" "}
@@ -225,6 +227,9 @@ export function MidiSetup({
           </a>
         </>
       )}
+      <a href="/ipad-guide.html" target="_blank" rel="noreferrer">
+        iPad test guide
+      </a>
       <details>
         <summary>Make an iPad Home Screen shortcut</summary>
         <p>

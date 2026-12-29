@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aria · At the piano with iPad</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #eeefe7;
+      color: #19332f;
+      font:
+        17px/1.48 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 790px;
+      margin: 24px auto;
+    }
+    section {
+      background: #fffef9;
+      padding: clamp(18px, 5vw, 44px);
+      margin: 0 0 22px;
+      border-radius: 18px;
+    }
+    header {
+      font-size: 0.76em;
+      color: #126454;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    img {
+      width: 28px;
+    }
+    h1,
+    h2 {
+      font-family: Georgia, serif;
+      font-weight: normal;
+      margin: 0.48em 0 0.24em;
+      line-height: 1.08;
+    }
+    h1 {
+      font-size: clamp(34px, 6vw, 48px);
+    }
+    h2 {
+      font-size: 1.58em;
+    }
+    a {
+      color: #066352;
+      text-underline-offset: 3px;
+    }
+    p {
+      margin: 0.5em 0;
+    }
+    .links {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 1em 0;
+    }
+    .links a {
+      background: #106857;
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      padding: 11px 17px;
+      font-weight: 600;
+    }
+    .links a + a {
+      background: #e5efe8;
+      color: #145e52;
+    }
+    label {
+      border-top: 1px solid #dae2d9;
+      display: flex;
+      gap: 12px;
+      padding: 12px 0;
+      cursor: pointer;
+    }
+    input {
+      width: 21px;
+      height: 21px;
+      flex: none;
+      accent-color: #126454;
+      margin: 3px 0 0;
+    }
+    aside {
+      margin: 12px 0 18px;
+      padding: 14px 18px;
+      background: #eaf3ea;
+      border-radius: 10px;
+    }
+    strong {
+      color: #0b6555;
+    }
+    small {
+      color: #4f645e;
+      font-size: 0.88em;
+      display: block;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      text-align: left;
+      border-bottom: 1px solid #cddcd2;
+      padding: 0.38em 0.15em;
+    }
+    th {
+      font-size: 0.88em;
+    }
+    td:nth-child(2) {
+      font-weight: 700;
+      color: #096453;
+    }
+    @media (max-width: 480px) {
+      main {
+        margin: 0;
+      }
+      section {
+        border-radius: 0;
+      }
+      body {
+        font-size: 16px;
+      }
+      table {
+        font-size: 14px;
+      }
+      aside {
+        padding: 12px;
+      }
+    }
+    @page {
+      size: letter;
+      margin: 0.52in;
+    }
+    @media print {
+      .links a + a {
+        display: none !important;
+      }
+      body {
+        font-size: 11pt;
+        line-height: 1.36;
+        background: white;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      main,
+      section {
+        margin: 0;
+        padding: 0;
+        max-width: none;
+      }
+      section + section {
+        break-before: page;
+      }
+      .links {
+        display: block;
+      }
+      .links a,
+      .links a + a {
+        background: none;
+        color: #086352;
+        padding: 0;
+        display: block;
+      }
+      .links a:after {
+        content: "   " attr(href);
+        font-weight: normal;
+        font-size: 10pt;
+      }
+      label {
+        padding: 8px 0;
+      }
+      h1 {
+        font-size: 26pt;
+      }
+      aside {
+        padding: 10px 15px;
+      }
+      input {
+        width: 16px;
+        height: 16px;
+      }
+    }
+  </style>
+  <main>
+    <section>
+      <header>
+        <img src="/aria.svg" alt="" />Aria &nbsp; / &nbsp; iPad practice &nbsp;
+        · &nbsp; 1 of 2
+      </header>
+      <h1>Play Blue Hour</h1>
+      <p>
+        Start here for a five-minute check. Keep this guide in Safari or on
+        another screen. Open the practice link in <b>MIDIWeb Browser</b> and
+        turn the iPad sideways.
+      </p>
+      <div class="links">
+        <a href="https://notzeke-aria--staging-mnlmcdvj.web.app/"
+          >Open staging</a
+        ><a
+          href="midiweb://open-url?url=https%3A%2F%2Fnotzeke-aria--staging-mnlmcdvj.web.app%2F&amp;fullscreen=1"
+          >Launch in MIDIWeb</a
+        >
+      </div>
+      <small
+        >If the shortcut fails, press and hold Open staging, copy the link and
+        paste it into MIDIWeb. Both test sites work as guests and keep separate
+        histories.</small
+      >
+      <h2>Get connected</h2>
+      <label
+        ><input type="checkbox" /><span
+          >Power on the Yamaha. Use its <b>USB TO HOST</b> port and a data
+          cable. Leave the piano sound on and switch off Dual or Layer for this
+          run.</span
+        ></label
+      >
+      <label
+        ><input type="checkbox" /><span
+          >Tap <b>Connect MIDI → Allow MIDI access</b>. Choose the piano if
+          asked. Press and release middle C. Look for
+          <strong>Received C4</strong>, then tap <b>Back to practice</b>. The
+          test key doesn’t count.</span
+        ></label
+      >
+      <h2>Play the changes</h2>
+      <label
+        ><input type="checkbox" /><span
+          >Open <b>Library → Blue Hour</b> in C major. Tap <b>Listen</b>, then
+          <b>Stop</b>. Tap measure 1. Play the chord symbols only, at your own
+          pace. Start with C–E–G. Try E–G–C on a second pass. Both should
+          advance to G.</span
+        ></label
+      >
+      <aside>
+        <b>Tap measure 5. Leave the pedal up.</b> C4 is middle C. F3 is the F
+        immediately below it. Wait for the highlight to move after each change.
+        <table>
+          <tr>
+            <th>Bar</th>
+            <th>Chord</th>
+            <th>Play</th>
+          </tr>
+          <tr>
+            <td>5</td>
+            <td>Dm7</td>
+            <td>F3 + C4 together</td>
+          </tr>
+          <tr>
+            <td>6</td>
+            <td>G7</td>
+            <td>Hold F3, move C4 down to B3</td>
+          </tr>
+          <tr>
+            <td>7</td>
+            <td>Cmaj7</td>
+            <td>Hold B3, move F3 down to E3</td>
+          </tr>
+          <tr>
+            <td>8</td>
+            <td>Cmaj7</td>
+            <td>Release and strike E3 + B3 again</td>
+          </tr>
+        </table>
+        <strong>Expect four changes and zero retries.</strong> The last chord
+        waits for a new strike. Check the result in History.
+      </aside>
+      <label
+        ><input type="checkbox" /><span
+          >Choose <b>B♭ major</b> and tap measure 5. Hold E♭3 while moving B♭3
+          down to A3. Try F and G too. Toggle <b>Shapes</b> to hide the note
+          names and key hints. <b>Reading view</b> hides the banner and keyboard
+          temporarily.</span
+        ></label
+      >
+      <small
+        >Without a piano, tap the on-screen notes one at a time. Use a real
+        keyboard for the held-note check. Tap Follow for the chord rules.</small
+      >
+    </section>
+    <section>
+      <header>
+        <img src="/aria.svg" alt="" />Aria &nbsp; / &nbsp; iPad practice &nbsp;
+        · &nbsp; 2 of 2
+      </header>
+      <h1>Check the setup</h1>
+      <p>
+        Allow about ten minutes. Stay on staging for the first three checks. If
+        anything stalls, note the exact message and move on.
+      </p>
+      <h2>Sound and connection</h2>
+      <label
+        ><input type="checkbox" /><span
+          ><b>Listen for four clicks.</b> Check media volume and the selected
+          audio output in Control Center before starting. Choose
+          <b>Library → Stillwater</b>. Tap <b>Listen → Stop</b>, then
+          <b>Follow → In tempo → Done → Start</b>. Count four clicks. Stop.
+          Follow has no click. If silent, compare Listen with USB unplugged and
+          note where the audio goes.</span
+        ></label
+      >
+      <label
+        ><input type="checkbox" /><span
+          ><b>Count the keys.</b> Reconnect if needed. Tap the piano name →
+          <b>Input diagnostics</b>. Release keys and pedal. Reset counters. Play
+          20 single notes, 30 repeats and ten four-note chords. Expect
+          <strong>90 Note-ons and 90 Accepted</strong>. Note Port, Device time
+          or Unavailable, and any channel warning. Release everything and check
+          Held keys returns to None.</span
+        ></label
+      >
+      <label
+        ><input type="checkbox" /><span
+          ><b>Try two interruptions.</b> Start a count-in and unplug USB. Expect
+          Practice paused. Reconnect, verify a key, then restart. Separately,
+          lock the iPad during Listen for five seconds. Unlock and restart
+          Listen. Note whether sound returns on the first tap, a second tap or
+          only after reload. Check History for an interrupted practice take.
+          Listen creates no take.</span
+        ></label
+      >
+      <h2>Reopen without Wi-Fi</h2>
+      <div class="links">
+        <a href="https://notzeke-aria--offline-181j75jt.web.app/"
+          >Open offline test</a
+        ><a
+          href="midiweb://open-url?url=https%3A%2F%2Fnotzeke-aria--offline-181j75jt.web.app%2F&amp;fullscreen=1"
+          >Launch in MIDIWeb</a
+        >
+      </div>
+      <label
+        ><input type="checkbox" /><span
+          >While online, open the <b>offline test</b> in MIDIWeb. Bookmark the
+          app itself. Wait for <strong>Cached 12 files</strong> and check
+          Library has Blue Hour. If you see an older version, close all test
+          windows and reopen online. If caching fails, record the message and
+          use an online launch.</span
+        ></label
+      >
+      <label
+        ><input type="checkbox" /><span
+          >Swipe MIDIWeb away in the app switcher. Turn on Airplane Mode and
+          verify Wi-Fi is off. Reopen the bookmark. Look for
+          <b>Started offline</b>. Verify a piano key and try Listen. Fully close
+          and reopen a second time while offline.</span
+        ></label
+      >
+      <label
+        ><input type="checkbox" /><span
+          >In Blue Hour in C, tap bar 8 and play E3 + B3. Close the result.
+          Choose <b>History → Export</b>, save to On My iPad, then
+          <b>Import</b> the same file. Expect zero to add and at least one
+          already here. If Files fails, try
+          <b>Copy or paste backup → Copy → Review import</b>. Keep your history
+          intact. Restore connectivity.</span
+        ></label
+      >
+      <aside>
+        <b>Send back a short note</b><br />iPad / Yamaha if known · counts and
+        Device time · where Listen and clicks played · unplug and lock recovery
+        · chord or bar that stuck · readability · offline launches out of two ·
+        Files or copy result.
+      </aside>
+      <small
+        >Keep backup files, sign-in codes and account details private. The
+        checkboxes are only for this page.</small
+      >
+    </section>
+  </main>
+</html>

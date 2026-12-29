@@ -4,6 +4,14 @@
 
 ![Practice at 1024 × 768 in desktop Chrome](docs/ipad-preview.png)
 
+## Blue Hour on staging
+
+[Open the iPad guide](https://notzeke-aria--staging-mnlmcdvj.web.app/ipad-guide.html) for a five-minute chord study and a separate hardware and offline check. The two guest previews have independent histories. Export on the site where you practiced.
+
+Choose **Library → Blue Hour**. Play the chords at your own pace in C, F, G or B♭. **Shapes** offers one voicing. **Reading view** temporarily hides the banner and keyboard. Listen adds the melody, which is ungraded. Triads need all three chord tones. Seventh chords need the third and seventh. Play between C2 and C5. Reattack the last chord.
+
+The first chart edition and rubric live in `src/lead.ts`. Keep the original edition available for replay when either changes. Each settled group stores its pitches, pedal state and the number of attacks received so far. A missing tone prompts the player to finish the shape. Wrong notes count as retries. A take records one hit per accepted change. A linked profile keeps its catalog title, and the exercise stays local.
+
 ## First five minutes at a piano
 
 Aria is a public Firebase Hosting site. Use the link above or scan the code on the iPad. No sign-in or developer account is needed. Use the same browser each time for history.
@@ -56,6 +64,7 @@ In a second terminal with Google Chrome installed, run the following from the re
 ```sh
 node piano/checks/smoke.cjs
 node piano/checks/history.cjs http://127.0.0.1:4173/
+node piano/checks/lead.cjs http://127.0.0.1:4173/
 node piano/checks/smoke.cjs https://notzeke-aria.web.app/
 ```
 

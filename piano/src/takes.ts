@@ -3,7 +3,8 @@ import {
   type Interruption,
   type MidiEvent,
 } from "./instrument";
-import { accuracy, type Session } from "./v1/practice";
+import { charts, playChord } from "./lead";
+import { session, accuracy, type Session } from "./v1/practice";
 import { pieces, timeline } from "./v1/music";
 import { report, replay, type Take, type Strike } from "./v1/replay";
 
@@ -20,6 +21,13 @@ const editions = pieces.map((piece, i) => ({
   },
 }));
 
+const guided = charts.map((chart) => ({
+  piece: chart.piece,
+  id: chart.id,
+  chart,
+  steps: { Both: chart.steps, Left: [], Right: [] },
+}));
+type Group = { end: number; notes: number[]; pedal: boolean };
 export type Context = { fingers: boolean; keyboard: boolean; preview: boolean };
 type Start = Omit<Take, "version" | "events" | "recorded">;
 type Result = ReturnType<typeof report> & { accuracy: number | null };
@@ -38,7 +46,7 @@ export function recordMidi(log: InputLog | null, event: MidiEvent) {
 }
 
 export function beginTake(settings: Start, assistance: Context) {
-  const { piece, id, steps } = edition(settings);
+  const { piece, id, steps, chart } = edition(settings);
   return {
     ...settings,
     version: 2 as const,
@@ -48,7 +56,8 @@ export function beginTake(settings: Start, assistance: Context) {
     scoreRev: 1,
     graderRev: 1,
     rubricRev: 1,
-    task: "written",
+    task: chart ? "lead-chords" : "written",
+    ...(chart ? { groups: [] as Group[] } : {}),
     firstBar: steps[settings.part][settings.first].bar + 1,
     lastBar: piece.bars.length,
     clock: "clamped-elapsed-ms-v1",
@@ -72,10 +81,13 @@ export type Snapshot = ReturnType<typeof finishTake>;
 export type RecordTake = Snapshot | Take;
 
 function edition(t: Start) {
-  const found = editions.find((e) => e.piece.title === t.piece);
+  const lead = guided.find((e) => e.piece.title === t.piece);
+  if (lead && (t.part !== "Both" || t.mode !== "Follow"))
+    throw Error("Invalid chart task");
+  const found = lead ?? editions.find((e) => e.piece.title === t.piece);
   if (!found || !found.steps[t.part]?.[t.first])
     throw Error("Unknown score or starting measure.");
-  return found;
+  return { ...found, chart: lead?.chart };
 }
 
 export function summary(t: RecordTake): Result & { firstBar: number } {
@@ -114,11 +126,13 @@ function integer(x: unknown, max: number, min = 0) {
 export function validate(value: unknown): RecordTake {
   const common = "version piece part mode bpm first recorded events";
   const v2 = (value as { version?: unknown } | null)?.version === 2;
+  const chord = v2 && (value as Snapshot).task === "lead-chords";
   fields(
     value,
     v2
       ? common +
-          " id pieceId scoreRev graderRev rubricRev task firstBar lastBar clock rawMidi calibration assistance outcome result"
+          " id pieceId scoreRev graderRev rubricRev task firstBar lastBar clock rawMidi calibration assistance outcome result" +
+          (chord ? " groups" : "")
       : common,
   );
   check(value.version === 1 || v2);
@@ -132,7 +146,8 @@ export function validate(value: unknown): RecordTake {
       integer(value.first, 1000),
   );
   const t = value as RecordTake;
-  const { piece, id, steps } = edition(t);
+  const { piece, id, steps, chart } = edition(t);
+  check(!!chart === chord);
   check(Array.isArray(t.events) && t.events.length <= 100000);
   let last = 0;
   for (const event of t.events) {
@@ -158,7 +173,7 @@ export function validate(value: unknown): RecordTake {
         t.scoreRev === 1 &&
         t.graderRev === 1 &&
         t.rubricRev === 1 &&
-        t.task === "written",
+        t.task === (chart ? "lead-chords" : "written"),
     );
     check(t.clock === "clamped-elapsed-ms-v1" && t.calibration === null);
     if (t.rawMidi !== null) {
@@ -223,6 +238,35 @@ export function validate(value: unknown): RecordTake {
         ? meanOffset === null
         : integer(meanOffset, 190),
     );
+    if (chart) {
+      check(Array.isArray(t.groups) && t.groups.length <= t.events.length);
+      const state = session(t.first);
+      let cursor = 0;
+      for (const group of t.groups) {
+        fields(group, "end notes pedal");
+        check(
+          integer(group.end, t.events.length, cursor + 1) &&
+            typeof group.pedal === "boolean",
+        );
+        check(
+          Array.isArray(group.notes) &&
+            group.notes.length > 0 &&
+            group.notes.length <= 128 &&
+            group.notes.every((n) => integer(n, 127)) &&
+            new Set(group.notes).size === group.notes.length,
+        );
+        check(
+          state.status === "ready" &&
+            group.notes.includes(t.events[group.end - 1].note),
+        );
+        playChord(state, chart, group.notes, group.pedal);
+        cursor = group.end;
+      }
+      check(state.hits === hits && state.wrong === extras && misses === 0);
+      check((state.status === "done") === (t.outcome === "complete"));
+      if (state.status === "done") check(cursor === t.events.length);
+      return t;
+    }
     const required = steps[t.part]
       .slice(t.first)
       .reduce((sum, s) => sum + s.pitches.length, 0);

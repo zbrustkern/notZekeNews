@@ -52,11 +52,22 @@ async function run() {
     await accountPage.goto("http://localhost:3100/aria");
     await page.goto("http://localhost:4173");
     page.setDefaultTimeout(7000);
-    await tap("Faster");
-    await tap("Finger numbers");
+    await tap("Library");
+    await page.getByText("Blue Hour", { exact: true }).tap();
+    await page.getByLabel("Chart key").selectOption("Bb");
     await tap("Profile");
     await page.getByLabel("One-time code").fill(code);
     await tap("Link profile");
+    await page.getByText("Stillwater", { exact: true }).waitFor();
+    await page.getByLabel("Display name").fill("Player");
+    await tap("Save profile");
+    await page.getByText("Saved to your NotZeke profile.").waitFor();
+    await tap("Close");
+    await tap("Library");
+    await page.getByText("Stillwater", { exact: true }).tap();
+    await tap("Faster");
+    await tap("Finger numbers");
+    await tap("Profile");
     await page.getByLabel("Display name").fill("Player");
     await page.getByLabel("Practice goal").selectOption("Chords");
     await tap("Save profile");
@@ -81,6 +92,68 @@ async function run() {
     );
     assert.match(await other.locator(".tempo").innerText(), /76/);
     assert.equal(await other.locator(".finger").count(), 0);
+    await tap("Close");
+    await tap("Library");
+    await page.getByText("Paper Lanterns", { exact: true }).tap();
+    await tap("Library");
+    await page.getByText("Blue Hour", { exact: true }).tap();
+    await page.getByLabel("Chart key").selectOption("Bb");
+    await tap("Profile");
+    await page.getByLabel("Practice goal").selectOption("Lead sheets");
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith("/api/aria") && r.request().method() === "POST",
+    );
+    await tap("Save profile");
+    const saved = await response;
+    assert.equal(saved.status(), 200);
+    assert.deepEqual(saved.request().postDataJSON().profile, {
+      name: "Player",
+      goal: "Lead sheets",
+      bpm: 76,
+      piece: "Stillwater",
+      part: "Both",
+      mode: "Follow",
+      keys: true,
+      fingers: false,
+    });
+    await page.getByText("Saved to your NotZeke profile.").waitFor();
+    await other.getByRole("button", { name: "Save profile" }).click();
+    await other.getByText(/changed in another window/).waitFor();
+    await page.reload();
+    await page.getByText("Player", { exact: true }).waitFor();
+    assert.equal(await page.locator("h1").innerText(), "Stillwater");
+    await tap("Profile");
+    assert.equal(
+      await page.getByLabel("Practice goal").inputValue(),
+      "Lead sheets",
+    );
+    await page.context().setOffline(true);
+    await tap("Save profile");
+    await page.getByText(/Profile unavailable/).waitFor();
+    await page.context().setOffline(false);
+    // Simulate a future title while keeping the rest of the real profile response.
+    await page.route("**/api/aria", async (route) => {
+      const reply = await route.fetch();
+      const body = await reply.json();
+      body.profile.piece = "Future catalog";
+      body.profile.bpm = 91;
+      return route.fulfill({ response: reply, json: body });
+    });
+    await page.reload();
+    await page.getByText("Player", { exact: true }).waitFor();
+    assert.match(await page.locator(".tempo").innerText(), /91/);
+    await tap("Profile");
+    assert(
+      await page.getByRole("button", { name: "Save profile" }).isDisabled(),
+    );
+    await tap("Close");
+    await tap("Library");
+    await page.getByText("Paper Lanterns", { exact: true }).tap();
+    await tap("Profile");
+    assert(
+      await page.getByRole("button", { name: "Save profile" }).isEnabled(),
+    );
+    await page.unroute("**/api/aria");
     await tap("Disconnect this device");
     await page.getByText(/Device disconnected/).waitFor();
     await page.reload();

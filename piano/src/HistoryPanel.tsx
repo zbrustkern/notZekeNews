@@ -17,6 +17,7 @@ function quantity(n: number) {
 
 function TakeRow({ take: t, label }: { take: RecordTake; label: string }) {
   const r = summary(t);
+  const lead = t.version === 2 && t.task === "lead-chords";
   const complete = t.version === 1 || t.outcome === "complete";
   const input = new Set(t.events.map((e) => e.via));
   return (
@@ -34,13 +35,22 @@ function TakeRow({ take: t, label }: { take: RecordTake; label: string }) {
         </b>
       </div>
       <small>
-        {new Date(t.recorded).toLocaleString()} · {t.part} · from m.{" "}
-        {r.firstBar}
+        {new Date(t.recorded).toLocaleString()} · {lead ? "Chords" : t.part} ·
+        from m. {r.firstBar}
       </small>
       <p>
         {t.mode}
-        {t.mode === "In tempo" && " · " + t.bpm + " BPM"} · {r.hits} correct ·{" "}
-        {r.extras} extra · {r.misses} missed
+        {t.mode === "In tempo" && " · " + t.bpm + " BPM"} ·{" "}
+        {lead ? (
+          <>
+            {r.hits} changes · {r.extras} {r.extras === 1 ? "retry" : "retries"}
+            {t.assistance.fingers ? " · Shapes" : ""}
+          </>
+        ) : (
+          <>
+            {r.hits} correct · {r.extras} extra · {r.misses} missed
+          </>
+        )}
         {r.meanOffset !== null && " · " + r.meanOffset + " ms mean error"}
       </p>
       {t.version === 2 && t.rawMidi?.interruption && (

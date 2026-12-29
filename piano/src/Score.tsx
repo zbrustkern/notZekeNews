@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import {
+  Accidental,
   Renderer,
   Stave,
   StaveConnector,
@@ -10,6 +11,7 @@ import {
   Voice,
   Barline,
 } from "vexflow/bravura";
+import { accidentalLedger, pitchName, type Chart } from "./lead";
 import { nameOf, type Piece, type Step, type Part, type Note } from "./music";
 import type { Session } from "./practice";
 
@@ -38,6 +40,7 @@ function glyph(note: Note) {
 }
 
 type Props = {
+  chart?: Chart;
   piece: Piece;
   part: Part;
   fingers: boolean;
@@ -58,10 +61,11 @@ function engrave(container: HTMLDivElement, p: Props) {
   const renderer = new Renderer(container, Renderer.Backends.SVG);
   const ctx = renderer.getContext();
   // Keep stave geometry in music units. Reflow measures when the available width changes.
-  const unitHeight = 201;
+  const chart = p.chart;
+  const unitHeight = chart ? 164 : 201;
   const viewHeight = unitHeight * rows;
   const viewWidth = Math.max(
-    columns * 184 + 100,
+    columns * (chart ? 160 : 184) + 100,
     (width * viewHeight) / height,
   );
   renderer.resize(width, height);
@@ -91,41 +95,45 @@ function engrave(container: HTMLDivElement, p: Props) {
     const begin = first + r * columns;
     if (begin >= piece.bars.length) break;
     const count = Math.min(columns, piece.bars.length - begin);
-    const intro = begin === 0 ? 78 : 57;
-    const w = (viewWidth - intro - 43) / columns;
-    let x = 28;
+    const intro = chart ? 98 : begin === 0 ? 78 : 57;
+    const w = (viewWidth - intro - (chart ? 24 : 43)) / columns;
+    let x = chart ? 12 : 28;
     for (let col = 0; col < count; col++) {
       const bar = begin + col;
       const span = w + (col === 0 ? intro : 0);
       const end = x + span;
-      const staves = [new Stave(x, y + 1, span), new Stave(x, y + 83, span)];
+      const staves = chart
+        ? [new Stave(x, y + 22, span)]
+        : [new Stave(x, y + 1, span), new Stave(x, y + 83, span)];
       staves.forEach((staff, i) => {
         if (col === 0) {
           staff.addClef(i === 0 ? "treble" : "bass");
+          if (chart) staff.addKeySignature(chart.key);
           if (begin === 0) staff.addTimeSignature(piece.meter + "/4");
         }
         if (bar === piece.bars.length - 1)
           staff.setEndBarType(Barline.type.END);
         staff.setContext(ctx).draw();
       });
-      if (col === 0)
+      if (!chart && col === 0)
         for (const type of ["brace", "singleLeft"] as const)
           new StaveConnector(staves[0], staves[1])
             .setType(type)
             .setContext(ctx)
             .draw();
-      new StaveConnector(staves[0], staves[1])
-        .setType("singleRight")
-        .setContext(ctx)
-        .draw();
+      if (!chart)
+        new StaveConnector(staves[0], staves[1])
+          .setType("singleRight")
+          .setContext(ctx)
+          .draw();
       const left = Math.max(...staves.map((s) => s.getNoteStartX())) + 10;
       const area = tag(
         "rect",
         {
           x: x + 1,
-          y: y + 18,
+          y: y + (chart ? 4 : 18),
           width: span - 2,
-          height: 166,
+          height: chart ? 156 : 166,
           rx: 6,
           class: "measure",
           "data-bar": bar,
@@ -139,6 +147,26 @@ function engrave(container: HTMLDivElement, p: Props) {
         class: "number",
         "data-bar": bar,
       }).textContent = String(bar + 1);
+      if (chart) {
+        const c = chart.chords[bar];
+        const tx = Math.max(left, x + 30);
+        tag("text", {
+          x: tx,
+          y: y + 33,
+          class: "chord",
+          "data-bar": bar,
+          "data-index": bar,
+        }).textContent = c.symbol;
+        if (fingers)
+          tag("text", {
+            x: tx,
+            y: y + 146,
+            class: "shape",
+            "data-bar": bar,
+          }).textContent = c.shape
+            .map((n) => pitchName(n, chart.key))
+            .join("  ·  ");
+      }
       const formatter = new Formatter();
       const beams: Beam[] = [];
       const notes = staves.map((stave, i) => {
@@ -146,7 +174,24 @@ function engrave(container: HTMLDivElement, p: Props) {
         const events = piece.bars[bar].filter(
           (n) => n.hand === (i === 0 ? "Right" : "Left"),
         );
-        const marks = events.map(glyph);
+        const ledger = chart && accidentalLedger(chart.key);
+        const marks = events.map((event, j) => {
+          if (!chart || !ledger) return glyph(event);
+          const pitch = chart.melody[bar][j].pitch;
+          const sign = ledger(pitch);
+          const mark = new StaveNote({
+            keys: [
+              pitch.letter.toLowerCase() +
+                pitch.accidental +
+                "/" +
+                pitch.octave,
+            ],
+            duration: event.length === 4 ? "w" : event.length === 2 ? "h" : "q",
+            auto_stem: true,
+          });
+          if (sign) mark.addModifier(new Accidental(sign), 0);
+          return mark;
+        });
         beams.push(...Beam.generateBeams(marks));
         const voice = new Voice({
           num_beats: piece.meter,
@@ -167,6 +212,10 @@ function engrave(container: HTMLDivElement, p: Props) {
           const idx = indices.get(piece.meter * bar + event.beat);
           const center = m.getAbsoluteX() + 6;
           const group = m.getSVGElement();
+          if (chart) {
+            group?.setAttribute("data-pitch", String(event.pitches[0]));
+            return;
+          }
           if (part !== "Both" && part !== event.hand) {
             group?.setAttribute("opacity", ".3");
             return;

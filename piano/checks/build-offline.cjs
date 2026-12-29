@@ -8,6 +8,7 @@ const assets = readdirSync(path.join(dir, "assets")).filter((name) =>
 );
 const files = [
   "index.html",
+  "ipad-guide.html",
   "aria.png",
   "aria.svg",
   "lake.webp",

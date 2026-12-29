@@ -203,17 +203,20 @@ it("rechecks a silent disappearance, ignores a changed virtual port and releases
   expect(midi.required).toBe(false);
   expect(midi.access).toBeUndefined();
 });
-it("blocks a pending port until a successful rescan and a fresh test key", async () => {
+it("requires a real test key on a pending bridge and detects a subsequent loss of open", async () => {
   const p = Object.assign(port("a"), { connection: "pending" });
   p.open = vi.fn().mockResolvedValue(p);
   const { midi, message } = setup(p);
   await midi.connect();
-  expect(midi.phase).toBe("error");
-  Object.assign(p, { connection: "open" });
-  await midi.connect();
   expect(midi.phase).toBe("testing");
+  expect(midi.available()).toBe(false);
   send(p);
+  midi.refresh();
   expect(message).not.toHaveBeenCalled();
   expect(midi.available()).toBe(true);
+  Object.assign(p, { connection: "open" });
+  expect(midi.available()).toBe(true);
+  Object.assign(p, { connection: "pending" });
+  expect(midi.available()).toBe(false);
   midi.dispose();
 });

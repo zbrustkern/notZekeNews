@@ -989,3 +989,66 @@ details input {
   font-size: 13px;
   margin: 8px 0;
 }
+
+.reading .hero {
+  display: none;
+}
+.reading-button {
+  font-size: 13px;
+  min-height: 34px;
+  gap: 5px;
+}
+.reading-button svg {
+  width: 17px;
+}
+.cover.blue {
+  background: linear-gradient(135deg, #17475e, #558876);
+  color: white;
+}
+.chart-key {
+  width: auto;
+  min-width: 108px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 10px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.chord,
+.shape {
+  fill: var(--ink);
+  stroke: none;
+  font:
+    700 23px "DM Sans Variable",
+    sans-serif;
+}
+.shape {
+  font-size: 14px;
+  fill: #526b65;
+  font-weight: 540;
+}
+.chord.current,
+.shape.current,
+.chord[data-result="correct"] {
+  fill: var(--jade);
+}
+.chord[data-result="partial"] {
+  fill: #95651d;
+}
+@media (max-width: 670px) {
+  .reading-button span {
+    display: none;
+  }
+  .chart-key {
+    min-width: 0;
+    padding: 8px 2px;
+    font-size: 12px;
+  }
+  .guided .feedback {
+    min-height: 52px;
+    height: auto;
+  }
+}

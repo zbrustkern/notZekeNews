@@ -9,6 +9,7 @@ import {
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
+  BookOpenCheck,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -54,6 +55,8 @@ import {
   type MidiEvent,
 } from "./instrument";
 import { MidiSetup, PortPanel, useMidi } from "./midi";
+import { charts, playChord, pitchName, type Chart, type Key } from "./lead";
+import { ChordInput } from "./chordInput";
 import { Score } from "./Score";
 import { audibleClock, watchAudio, silence, sound, unlock } from "./sound";
 import {
@@ -101,10 +104,12 @@ function Modal({
 }
 function Keyboard({
   notes,
+  chartKey,
   played,
   press,
 }: {
   notes: number[];
+  chartKey?: Key;
   played: number | null;
   press: (n: number) => void;
 }) {
@@ -115,7 +120,7 @@ function Keyboard({
     <div className="keys">
       {keys.map((n) => {
         const black = !white.includes(n);
-        const label = nameOf(n);
+        const label = chartKey ? pitchName(n, chartKey) : nameOf(n);
         return (
           <button
             key={n}
@@ -159,12 +164,35 @@ function Keyboard({
 }
 
 function App() {
-  const [piece, choose] = useState(pieces[0]);
-  const [part, setPart] = useState<Part>("Both");
-  const [mode, setMode] = useState<Mode>("Follow");
+  const [catalog, choose] = useState(pieces[0]);
+  const [chart, setChart] = useState<Chart>();
+  const [replacement, setReplacement] = useState<number>();
+  const [shapes, setShapes] = useState(true);
+  const [reading, setReading] = useState(false);
+  const [chordInput] = useState(() => new ChordInput());
+  useEffect(() => () => chordInput.clear(), [chordInput]);
+  const piece = chart?.piece ?? catalog;
+  const [catalogPart, setPart] = useState<Part>("Both");
+  const [catalogMode, setMode] = useState<Mode>("Follow");
+  const part = chart ? "Both" : catalogPart;
+  const mode = chart ? "Follow" : catalogMode;
   const [bpm, tempo] = useState(piece.tempo);
   const [fingers, toggle] = useState(true);
-  const [keys, show] = useState(true);
+  const [keys, show] = useState(() => {
+    try {
+      return localStorage.getItem("aria.keys") !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("aria.keys", keys ? "shown" : "hidden");
+    } catch {
+      /* in-memory only */
+    }
+  }, [keys]);
+  const keyboard = keys && !reading;
   const [modal, open] = useState("");
   const [played, flash] = useState<number | null>(null);
   const [pending, setPending] = useState<Snapshot[]>([]);
@@ -187,7 +215,8 @@ function App() {
     requireKey: boolean;
   }>();
   const clearKey = useRef<number>(0);
-  const steps = useMemo(() => timeline(piece, part), [piece, part]);
+  const playback = useMemo(() => timeline(piece, part), [piece, part]);
+  const steps = chart?.steps ?? playback;
   const ms = 60000 / bpm;
   const listen = s.status === "listening";
   const active = s.status === "running" || listen;
@@ -200,7 +229,7 @@ function App() {
     Math.min(
       4,
       Math.ceil(piece.bars.length / columns),
-      Math.floor(box.height / 169),
+      Math.floor(box.height / (chart ? 135 : 169)),
     ),
   );
   const size = columns * rows;
@@ -211,9 +240,10 @@ function App() {
   currentPanel.current = modal;
   function restore(p: Preferences) {
     const work = pieces.find((x) => x.title === p.piece);
-    if (!work) return;
     reset();
-    choose(work);
+    if (work) choose(work);
+    setChart(undefined);
+    setReplacement(undefined);
     setPart(p.part);
     setMode(p.mode);
     tempo(p.bpm);
@@ -227,6 +257,11 @@ function App() {
       open("Profile");
     }
   });
+  const saved = account.link.linked ? account.link.profile : null;
+  const unknown = !!saved && !pieces.some((p) => p.title === saved.piece);
+  const blocked =
+    unknown && account.link.linked && replacement !== account.link.version;
+  const saveTitle = chart && saved && !unknown ? saved.piece : catalog.title;
   const modalClose = () => {
     open("");
     account.clear();
@@ -240,6 +275,7 @@ function App() {
     if (completed) persist(completed);
   }, [completed]);
   function reset(index = 0, reason: "stopped" | "interrupted" = "stopped") {
+    chordInput.clear();
     attempt.current++;
     starting.current = null;
     setWaiting(false);
@@ -283,7 +319,11 @@ function App() {
     epoch.current = now;
     take.current = beginTake(
       { piece: piece.title, part, bpm, mode, first },
-      { fingers, keyboard: keys, preview: previewed.current.has(piece.title) },
+      {
+        fingers: chart ? shapes : fingers,
+        keyboard,
+        preview: previewed.current.has(piece.title),
+      },
     );
     take.current.rawMidi = {
       channel: midi.channel,
@@ -354,6 +394,30 @@ function App() {
     // Do not backdate a delayed MIDI event across a window already graded by the timer.
     const at = Math.max(now - epoch.current, prev, live.current.clock);
     take.current!.events.push({ note, at, via });
+    if (chart) {
+      const draft = take.current!;
+      const settle = (notes: number[], pedal: boolean) => {
+        if (draft !== take.current || document.hidden || currentPanel.current)
+          return;
+        if (via === "midi" && !midi.available()) return interrupt("disconnect");
+        draft.groups!.push({ end: draft.events.length, notes, pedal });
+        const state = live.current;
+        const hits = state.hits;
+        playChord(state, chart, notes, pedal);
+        if (via === "touch" && (state.error || state.hits !== hits))
+          chordInput.clear();
+        publish();
+      };
+      if (via === "touch") settle(chordInput.touch(note), false);
+      else
+        chordInput.attack(
+          note,
+          midi.signal,
+          chart.chords[live.current.index],
+          settle,
+        );
+      return;
+    }
     playNote(live.current, steps, note, ms, at);
     publish();
   }
@@ -410,7 +474,9 @@ function App() {
     if (!active) return;
     const curr = live.current;
     const stop = piece.bars.length * piece.meter;
-    let nextNote = curr.from;
+    let nextNote = chart
+      ? playback.findIndex((step) => step.bar === curr.from)
+      : curr.from;
     let nextClick = curr.downbeat - piece.meter;
 
     const update = () => {
@@ -430,10 +496,10 @@ function App() {
           return;
         }
         while (
-          nextNote < steps.length &&
-          (steps[nextNote].beat - beat) * ms < 100
+          nextNote < playback.length &&
+          (playback[nextNote].beat - beat) * ms < 100
         ) {
-          const event = steps[nextNote++];
+          const event = playback[nextNote++];
           for (const note of event.notes)
             for (const n of note.pitches)
               sound(
@@ -467,7 +533,7 @@ function App() {
     const interval = setInterval(update, 16);
 
     return () => clearInterval(interval);
-  }, [active, listen, steps, ms]);
+  }, [active, listen, steps, ms, playback, chart]);
   const interruptionHandler = useRef(interrupt);
   interruptionHandler.current = interrupt;
   useEffect(() => {
@@ -507,7 +573,8 @@ function App() {
     return () => watcher.disconnect();
   }, []);
   function panel(title: string) {
-    if (active || starting.current !== null) reset(s.index);
+    if (active || starting.current !== null || (chart && take.current))
+      reset(s.index);
     open(title);
   }
   const last = piece.bars.length;
@@ -521,17 +588,26 @@ function App() {
       : done
         ? "Complete"
         : s.message ||
-          (mode === "Follow"
-            ? "Play the highlighted keys"
-            : "Press Start for a count-in");
-  const next = remaining
-    .slice()
-    .sort((a, b) => a - b)
-    .map(nameOf)
-    .join(" + ");
+          (chart
+            ? target.bar === 7
+              ? "Strike the final chord again"
+              : target.bar < 4
+                ? "Play root, third and fifth"
+                : "Play third and seventh"
+            : mode === "Follow"
+              ? "Play the highlighted keys"
+              : "Press Start for a count-in");
+  const next = chart
+    ? chart.chords[target.bar].symbol
+    : remaining
+        .slice()
+        .sort((a, b) => a - b)
+        .map(nameOf)
+        .join(" + ");
   const score = accuracy(s);
   return (
     <main
+      className={(reading ? "reading " : "") + (chart ? "guided" : "")}
       onPointerDownCapture={() => {
         touched.current = true;
       }}
@@ -663,28 +739,63 @@ function App() {
             <ChevronDown />
           </button>
           <div className="divide" />
-          <button className="part" onClick={() => panel("Practice settings")}>
-            <Hand />
-            {part} <span>{part === "Both" ? "hands" : "hand"}</span>
-            <ChevronDown />
-          </button>
+          {chart ? (
+            <select
+              className="chart-key"
+              aria-label="Chart key"
+              value={chart.key}
+              onChange={(e) => {
+                reset();
+                setChart(charts.find((c) => c.key === e.target.value));
+              }}
+            >
+              {charts.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.tonic} major
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button className="part" onClick={() => panel("Practice settings")}>
+              <Hand />
+              {part} <span>{part === "Both" ? "hands" : "hand"}</span>
+              <ChevronDown />
+            </button>
+          )}
           <button
             className="toggle"
-            aria-label="Finger numbers"
-            aria-pressed={fingers}
+            aria-label={chart ? "Shapes" : "Finger numbers"}
+            aria-pressed={chart ? shapes : fingers}
             onClick={() => {
+              if (chart) {
+                if (!shapes) expose("fingers");
+                setShapes(!shapes);
+                return;
+              }
               if (!fingers) expose("fingers");
               toggle(!fingers);
             }}
           >
             <Pointer />
-            <span>Fingering</span>
+            <span>{chart ? "Shapes" : "Fingering"}</span>
           </button>
         </div>
       </div>
       <div className="paper">
         <div className="inner">
           <div className="scoreline">
+            <button
+              className="reading-button"
+              aria-label="Reading view"
+              aria-pressed={reading}
+              onClick={() => {
+                if (reading && keys) expose("keyboard");
+                setReading(!reading);
+              }}
+            >
+              <BookOpenCheck />
+              <span>{reading ? "Exit reading" : "Reading view"}</span>
+            </button>
             <span>
               Measure <strong>{target.bar + 1}</strong> / {last}
             </span>
@@ -720,7 +831,16 @@ function App() {
             <Score
               {...box}
               state={s}
-              {...{ part, piece, steps, first, rows, columns, fingers }}
+              {...{
+                part,
+                piece,
+                steps,
+                first,
+                rows,
+                columns,
+                chart,
+                fingers: chart ? shapes : fingers,
+              }}
               onSeek={seek}
             />
           </div>
@@ -743,20 +863,22 @@ function App() {
             )}
             <button
               onClick={() => {
-                if (!keys) expose("keyboard");
-                show(!keys);
+                if (!keyboard) expose("keyboard");
+                setReading(false);
+                show(!keyboard);
               }}
-              aria-expanded={keys}
+              aria-expanded={keyboard}
               aria-label="Toggle keyboard"
             >
               <Piano />
               <span>Keyboard</span>
-              {keys ? <ChevronDown /> : <ChevronUp />}
+              {keyboard ? <ChevronDown /> : <ChevronUp />}
             </button>
           </div>
-          {keys && (
+          {keyboard && (
             <Keyboard
-              notes={done ? [] : remaining}
+              chartKey={chart?.key}
+              notes={done || (chart && !shapes) ? [] : remaining}
               played={played}
               press={(n) => hit(n, performance.now(), "touch")}
             />
@@ -775,26 +897,52 @@ function App() {
               <ProfilePanel
                 client={account}
                 settings={{
-                  piece: piece.title,
-                  part,
-                  mode,
+                  piece: saveTitle,
+                  part: catalogPart,
+                  mode: catalogMode,
                   bpm,
                   fingers,
                   keys,
                 }}
+                blocked={blocked}
+                localExercise={!!chart}
                 restore={restore}
               />
             ))}
           {modal === "Library" && (
             <>
-              <p>
-                Two original studies and two public-domain themes arranged for
-                practice.
-              </p>
+              <p>Choose a lead sheet or practice a written score.</p>
+              <div className="work">
+                <button
+                  onClick={() => {
+                    reset();
+                    setChart(chart ?? charts[0]);
+                    tempo(charts[0].piece.tempo);
+                  }}
+                >
+                  <div className="cover blue">
+                    <BookOpenCheck />
+                  </div>
+                  <div>
+                    <h3>Blue Hour</h3>
+                    <small>Lead sheet · C, F, G, B♭ · 8 measures</small>
+                  </div>
+                  {chart ? <Check /> : <ChevronRight />}
+                </button>
+                <p>
+                  Follow the chords at your pace. Try inversions, then hold
+                  common tones through the jazz turnaround. Listen adds the
+                  melody.
+                </p>
+              </div>
               {pieces.map((p, i) => (
                 <div className="work" key={p.title}>
                   <button
                     onClick={() => {
+                      setChart(undefined);
+                      setReplacement(
+                        account.link.linked ? account.link.version : undefined,
+                      );
                       choose(p);
                       tempo(p.tempo);
                       reset();
@@ -878,47 +1026,71 @@ function App() {
           )}
           {modal === "Practice settings" && (
             <>
-              <h3>Practice mode</h3>
-              <div className="switch">
-                {(["Follow", "In tempo"] as const).map((m) => (
-                  <button
-                    key={m}
-                    aria-pressed={m === mode}
-                    onClick={() => {
-                      if (m !== mode) {
-                        reset();
-                        setMode(m);
-                        open(modal);
-                      }
-                    }}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-              <p>
-                {mode === "Follow"
-                  ? "The score waits for you. Play highlighted notes together or one at a time. Listen previews the selected hand."
-                  : "Press Start and play after a one-bar count-in. The beat keeps going through mistakes. Tap the headphones icon to preview the piece."}
-              </p>
-              <h3>Hands</h3>
-              <div className="switch">
-                {(["Left", "Both", "Right"] as const).map((h) => (
-                  <button
-                    key={h}
-                    aria-pressed={h === part}
-                    onClick={() => {
-                      if (h !== part) {
-                        reset();
-                        setPart(h);
-                        open(modal);
-                      }
-                    }}
-                  >
-                    {h}
-                  </button>
-                ))}
-              </div>
+              {chart ? (
+                <>
+                  <h3>Blue Hour · Chords only</h3>
+                  <p>
+                    Play one chord per measure between C2 and C5. Use any
+                    inversion or double a note. Include the root, third and
+                    fifth for triads. For seventh chords play the third and
+                    seventh. The root and fifth are optional.
+                  </p>
+                  <p>
+                    Hold common tones with your fingers. Strike the last chord
+                    again. On screen, tap the notes one at a time. Tap the
+                    measure to start over.
+                  </p>
+                  <p>
+                    Shapes shows one voicing. Listen adds the melody. Tempo
+                    affects playback only. The score counts correct changes and
+                    retries for wrong notes.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3>Practice mode</h3>
+                  <div className="switch">
+                    {(["Follow", "In tempo"] as const).map((m) => (
+                      <button
+                        key={m}
+                        aria-pressed={m === mode}
+                        onClick={() => {
+                          if (m !== mode) {
+                            reset();
+                            setMode(m);
+                            open(modal);
+                          }
+                        }}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <p>
+                    {mode === "Follow"
+                      ? "The score waits for you. Play highlighted notes together or one at a time. Listen previews the selected hand."
+                      : "Press Start and play after a one-bar count-in. The beat keeps going through mistakes. Tap the headphones icon to preview the piece."}
+                  </p>
+                  <h3>Hands</h3>
+                  <div className="switch">
+                    {(["Left", "Both", "Right"] as const).map((h) => (
+                      <button
+                        key={h}
+                        aria-pressed={h === part}
+                        onClick={() => {
+                          if (h !== part) {
+                            reset();
+                            setPart(h);
+                            open(modal);
+                          }
+                        }}
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <h3>Tempo · {bpm} BPM</h3>
               <input
                 type="range"
@@ -944,8 +1116,17 @@ function App() {
                 {piece.title} · {score}% accuracy
               </h3>
               <p>
-                {stats.hits} correct · {stats.extras} extra · {stats.misses}{" "}
-                missed
+                {chart ? (
+                  <>
+                    {stats.hits} chord changes · {stats.extras}{" "}
+                    {stats.extras === 1 ? "retry" : "retries"} · Untimed
+                  </>
+                ) : (
+                  <>
+                    {stats.hits} correct · {stats.extras} extra · {stats.misses}{" "}
+                    missed
+                  </>
+                )}
               </p>
               {stats.meanOffset !== null && (
                 <p>

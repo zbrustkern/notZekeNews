@@ -70,8 +70,9 @@ const assert = require("node:assert/strict");
         });
         assert(
           paths.includes("/") &&
+            paths.includes("/ipad-guide.html") &&
             paths.every((p) =>
-              /^\/(?:assets\/[\w.-]+\.(js|css|woff2)|aria\.(png|svg)|lake\.webp)?$/.test(
+              /^\/(?:assets\/[\w.-]+\.(js|css|woff2)|aria\.(png|svg)|ipad-guide\.html|lake\.webp)?$/.test(
                 p,
               ),
             ),
@@ -101,6 +102,14 @@ const assert = require("node:assert/strict");
           .filter({ hasText: /Playing/ })
           .waitFor();
         await tap("Stop");
+        if (run === 2) {
+          await tap("Library");
+          await page.getByText("Blue Hour", { exact: true }).tap();
+          await tap("Measure 8");
+          await page.evaluate(() => [52, 59].forEach((n) => window.key(n)));
+          await page.getByText("Session complete").waitFor();
+          await tap("Close");
+        }
         if (run === 1) {
           await tap("Library");
           await page
@@ -128,13 +137,11 @@ const assert = require("node:assert/strict");
           page.once("dialog", (d) => d.accept());
           await tap("Clear history");
           await page.getByText("History cleared.").waitFor();
-          await page
-            .locator("input[type=file]")
-            .setInputFiles({
-              name: "test.json",
-              mimeType: "application/json",
-              buffer: backup,
-            });
+          await page.locator("input[type=file]").setInputFiles({
+            name: "test.json",
+            mimeType: "application/json",
+            buffer: backup,
+          });
           await tap("Restore");
           assert.match(
             await page.locator("dialog").innerText(),

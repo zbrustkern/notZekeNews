@@ -126,6 +126,7 @@ export class Instrument {
   ports: MIDIInput[] = [];
   input?: MIDIInput;
   private preferred = remembered();
+  private reportedOpen = false;
   private attempt = 0;
   private request = 0;
   private timeout?: ReturnType<typeof setTimeout>;
@@ -175,7 +176,9 @@ export class Instrument {
     );
     const current = this.input;
     if (current && this.ports.includes(current) && !retry) {
+      if (current.connection === "open") this.reportedOpen = true;
       if (
+        !this.reportedOpen ||
         this.phase === "opening" ||
         this.phase === "error" ||
         !current.connection ||
@@ -197,6 +200,7 @@ export class Instrument {
     this.attempt++;
     clearTimeout(this.timeout);
     if (this.input) this.input.onmidimessage = null;
+    this.reportedOpen = false;
     this.input = undefined;
     this.phase = "disconnected";
     this.signal.clearKeys();
@@ -237,8 +241,9 @@ export class Instrument {
     const opened = () => {
       if (generation !== this.attempt) return;
       if (port.state === "disconnected") return this.refresh();
-      if (port.connection === "pending" && typeof port.open === "function")
-        return failed();
+      // Bridges may deliver events without ever reporting "open".
+      // Require a physical key and still detect a subsequent loss of open.
+      this.reportedOpen = port.connection === "open";
       clearTimeout(this.timeout);
       this.phase = "testing";
       port.onmidimessage = (e) => {
@@ -317,11 +322,15 @@ export class Instrument {
   }
   available() {
     const p = this.input;
+    if (p?.connection === "open") this.reportedOpen = true;
     if (
       p &&
       (p.state === "disconnected" ||
         this.access?.inputs.get(p.id) !== p ||
-        (this.phase === "verified" && p.connection && p.connection !== "open"))
+        (this.phase === "verified" &&
+          this.reportedOpen &&
+          p.connection &&
+          p.connection !== "open"))
     )
       this.refresh();
     return this.phase === "verified";

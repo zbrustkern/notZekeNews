@@ -143,10 +143,14 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
 export function ProfilePanel({
   client,
   settings,
+  blocked,
+  localExercise,
   restore,
 }: {
   client: ReturnType<typeof useProfile>;
   settings: Preferences;
+  blocked: boolean;
+  localExercise: boolean;
   restore: (p: Preferences) => void;
 }) {
   const { link, busy, message, error, request, clear } = client;
@@ -165,6 +169,7 @@ export function ProfilePanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (blocked) return;
             void request("save", {
               profile: { ...settings, name: name.trim(), goal },
             });
@@ -201,6 +206,19 @@ export function ProfilePanel({
               ))}
             </select>
           </label>
+          {blocked ? (
+            <p role="alert">
+              Your saved title is unavailable here. Choose a written score in
+              Library before replacing it.
+            </p>
+          ) : (
+            localExercise && (
+              <p>
+                Blue Hour stays on this device. Your tempo and goal will save
+                with the written score below.
+              </p>
+            )
+          )}
           <div className="snapshot">
             <b>{settings.piece}</b>
             <div>
@@ -212,7 +230,10 @@ export function ProfilePanel({
               {settings.keys ? "shown" : "hidden"}
             </div>
           </div>
-          <button className="primary" disabled={busy || !name.trim()}>
+          <button
+            className="primary"
+            disabled={blocked || busy || !name.trim()}
+          >
             Save profile
           </button>
           {saved && (

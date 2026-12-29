@@ -31,6 +31,17 @@ export async function unlock() {
           timer = setTimeout(() => reject(Error("Audio timeout")), 3000);
         }),
       ]);
+      if (!audibleClock()) throw Error("Audio unavailable");
+    } catch (error) {
+      // A failed WebKit resume can leave this context interrupted forever.
+      // Let the next gesture construct a fresh one, even if close() hangs.
+      if (current === context && !audibleClock()) {
+        context = undefined;
+        current.onstatechange = null;
+        bus.disconnect();
+        void current.close().catch(() => {});
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
     }
