@@ -19,6 +19,14 @@ Aria is a public Firebase Hosting site. Use the link above or scan the code on t
 
 If no port appears, verify the data cable and piano MIDI mode. Try a powered hub if the iPad reports inadequate power. Reopen MIDIWeb and reselect the input. If all strikes sound delayed, use wired monitoring and note the device and cable before changing timing thresholds.
 
+## Back up and restore practice
+
+Open **History → Export** and save the JSON file to a private location. To bring the takes back, choose **Import**, review the new and duplicate counts, then tap **Restore**. If the browser cannot open Files, use **Copy or paste backup** and save the text privately. Shared clipboards may copy data to other devices. The backup contains practice data only. It excludes profile settings and device credentials.
+
+History belongs to this browser and site. **Recorded** takes preserve the result at the time of play. **Reconstructed** takes use the archived original score and grader. Stopped and interrupted takes are labeled separately. Export any unsaved takes before closing the page if storage is full. Test a restore in a separate browser before clearing anything. Clearing history removes both generations of local records.
+
+The original scores and grader live in `src/v1/`. Treat those modules as immutable. Add future editions under a new revision, update the active entry points and retain the old readers.
+
 ## Optional profile
 
 Open [NotZeke](https://notzeke.com/aria) in Safari or a desktop browser. Sign in with Google through your existing NotZeke account, then select **Create a link code**. In Aria open **Profile**, paste the code within five minutes, and choose **Link profile**. Do not share the code. A second code replaces the first. Each linked browser has access to your Aria profile for seven days.
@@ -47,10 +55,21 @@ In a second terminal with Google Chrome installed, run the following from the re
 
 ```sh
 node piano/checks/smoke.cjs
+node piano/checks/history.cjs http://127.0.0.1:4173/
 node piano/checks/smoke.cjs https://notzeke-aria.web.app/
 ```
 
 The smoke test uses an ephemeral browser profile, synthetic Web MIDI input, touch emulation, and screenshots in /private/tmp. The app uses the Web MIDI API directly and requests access only on a button press. Over a LAN, a plain HTTP address generally lacks the secure context needed for Web MIDI. Use an HTTPS preview.
+
+### Staging
+
+From `piano/` build the staging branch and use a Firebase Hosting preview channel. It has its own storage origin and runs as a guest. Use the URL printed by the CLI for both browser checks. No profile authorization changes are required.
+
+```sh
+npm test
+npm run build
+firebase hosting:channel:deploy staging --expires 30d --no-authorized-domains --project notzeke-prod --config firebase.json --non-interactive
+```
 
 ### Deployment
 

@@ -40,16 +40,22 @@ import {
 } from "./practice";
 import {
   report,
-  readTakes,
-  saveTake,
-  replay,
-  clearTakes,
-  type Take,
+  beginTake,
+  finishTake,
+  type Draft,
+  type Snapshot,
 } from "./takes";
+import { saveTake } from "./archive";
+import { HistoryPanel } from "./HistoryPanel";
 import { MidiSetup, useMidi } from "./midi";
 import { Score } from "./Score";
 import { silence, sound, unlock } from "./sound";
-import { ProfilePanel, useProfile, type Preferences } from "./profile";
+import {
+  guestPreview,
+  ProfilePanel,
+  useProfile,
+  type Preferences,
+} from "./profile";
 import "./style.css";
 
 function Modal({
@@ -70,7 +76,7 @@ function Modal({
       ref={ref}
       onCancel={close}
       aria-label={title}
-      onClick={(e) => {
+      onPointerDown={(e) => {
         if (e.target === ref.current) close();
       }}
     >
@@ -154,12 +160,14 @@ function App() {
   const [keys, show] = useState(true);
   const [modal, open] = useState("");
   const [played, flash] = useState<number | null>(null);
-  const [stored, setStored] = useState(true);
+  const [pending, setPending] = useState<Snapshot[]>([]);
+  const [completed, setCompleted] = useState<Snapshot>();
+  const previewed = useRef(new Set<string>());
   const [s, render] = useState(() => session());
   const live = useRef(s);
   const [box, resize] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLDivElement>(null);
-  const take = useRef<Take | undefined>(undefined);
+  const take = useRef<Draft | undefined>(undefined);
   const epoch = useRef(0);
   const clearKey = useRef<number>(0);
   const steps = useMemo(() => timeline(piece, part), [piece, part]);
@@ -207,9 +215,19 @@ function App() {
     account.clear();
   };
   const stats = report(s);
-  function reset(index = 0) {
+  function persist(record: Snapshot) {
+    if (!saveTake(record)) setPending((prev) => [...prev, record]);
+  }
+  // A completion is immutable. Persist it after the live input handler returns.
+  useEffect(() => {
+    if (completed) persist(completed);
+  }, [completed]);
+  function reset(index = 0, reason: "stopped" | "hidden" = "stopped") {
     silence();
-    take.current = undefined;
+    if (take.current) {
+      persist(finishTake(take.current, live.current, reason));
+      take.current = undefined;
+    }
     live.current = session(index);
     render(live.current);
     flash(null);
@@ -219,24 +237,21 @@ function App() {
     const index = steps.findIndex((x) => x.bar === bar);
     if (index >= 0) reset(index);
   }
-  function beginTake(first: number, now: number) {
+  function begin(first: number, now: number) {
     epoch.current = now;
-    take.current = {
-      version: 1,
-      piece: piece.title,
-      part,
-      bpm,
-      mode,
-      first,
-      recorded: Date.now(),
-      events: [],
-    };
+    take.current = beginTake(
+      { piece: piece.title, part, bpm, mode, first },
+      { fingers, keyboard: keys, preview: previewed.current.has(piece.title) },
+    );
+  }
+  function expose(hint: "fingers" | "keyboard") {
+    if (take.current) take.current.assistance[hint] = true;
   }
   function publish() {
     const curr = live.current;
     render({ ...curr });
     if (curr.status === "done" && take.current) {
-      setStored(saveTake(take.current));
+      setCompleted(finishTake(take.current, curr, "complete"));
       take.current = undefined;
       open("Session complete");
     }
@@ -249,7 +264,7 @@ function App() {
     clearTimeout(clearKey.current);
     clearKey.current = window.setTimeout(() => flash(null), 320);
     if (mode === "In tempo" && live.current.status === "ready") return;
-    if (!take.current) beginTake(live.current.index, now);
+    if (!take.current) begin(live.current.index, now);
     const prev = take.current!.events.at(-1)?.at ?? 0;
     // Do not backdate a delayed MIDI event across a window already graded by the timer.
     const at = Math.max(now - epoch.current, prev, live.current.clock);
@@ -263,8 +278,11 @@ function App() {
     const index = s.status === "done" ? 0 : s.index;
     reset(index);
     const now = performance.now();
-    if (!preview) beginTake(index, now);
-    else epoch.current = now;
+    if (!preview) begin(index, now);
+    else {
+      previewed.current.add(piece.title);
+      epoch.current = now;
+    }
     live.current = start(live.current, steps, piece.meter, ms, 0, preview);
     publish();
   }
@@ -318,15 +336,21 @@ function App() {
         publish();
     };
     const interval = setInterval(update, 16);
+
+    return () => clearInterval(interval);
+  }, [active, listen, steps, ms]);
+  useEffect(() => {
     const hide = () => {
-      if (document.hidden) reset(curr.index);
+      if (
+        document.hidden &&
+        (take.current || live.current.status === "listening")
+      ) {
+        reset(live.current.index, "hidden");
+      }
     };
     document.addEventListener("visibilitychange", hide);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", hide);
-    };
-  }, [active, listen, steps, ms]);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, []);
   useLayoutEffect(() => {
     const watcher = new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
@@ -494,7 +518,10 @@ function App() {
             className="toggle"
             aria-label="Finger numbers"
             aria-pressed={fingers}
-            onClick={() => toggle(!fingers)}
+            onClick={() => {
+              if (!fingers) expose("fingers");
+              toggle(!fingers);
+            }}
           >
             <Pointer />
             <span>Fingering</span>
@@ -561,7 +588,10 @@ function App() {
               </span>
             )}
             <button
-              onClick={() => show(!keys)}
+              onClick={() => {
+                if (!keys) expose("keyboard");
+                show(!keys);
+              }}
               aria-expanded={keys}
               aria-label="Toggle keyboard"
             >
@@ -581,13 +611,26 @@ function App() {
       </footer>
       {modal && (
         <Modal title={modal} close={modalClose}>
-          {modal === "Profile" && (
-            <ProfilePanel
-              client={account}
-              settings={{ piece: piece.title, part, mode, bpm, fingers, keys }}
-              restore={restore}
-            />
-          )}
+          {modal === "Profile" &&
+            (guestPreview ? (
+              <p>
+                Practice as a guest on this preview. Use the live Aria site to
+                link a profile. Browser history is separate here.
+              </p>
+            ) : (
+              <ProfilePanel
+                client={account}
+                settings={{
+                  piece: piece.title,
+                  part,
+                  mode,
+                  bpm,
+                  fingers,
+                  keys,
+                }}
+                restore={restore}
+              />
+            ))}
           {modal === "Library" && (
             <>
               <p>
@@ -681,7 +724,8 @@ function App() {
               />
               <p>
                 Tap a measure to begin there. Changing hands or mode starts a
-                new take. The last 20 completed takes stay in this browser.
+                new take. Takes stay in this browser. Use History to save a
+                backup.
               </p>
               <button className="primary" onClick={modalClose}>
                 Done
@@ -704,70 +748,28 @@ function App() {
                 </p>
               )}
               <p>
-                {stored
-                  ? "Saved in this browser’s history."
-                  : "Couldn’t save this performance on this device."}
+                {completed && pending.includes(completed)
+                  ? "Storage unavailable. Export your take from History before leaving."
+                  : "Saved in this browser’s history."}
               </p>
               <button className="primary" onClick={() => reset(s.from)}>
                 Play again
               </button>
             </>
           )}
-          {modal === "History" && <HistoryList />}
+          {modal === "History" && (
+            <HistoryPanel
+              pending={pending}
+              cleared={() => {
+                setPending([]);
+                setCompleted(undefined);
+              }}
+            />
+          )}
         </Modal>
       )}
     </main>
   );
 }
 
-function HistoryList() {
-  const [takes, update] = useState(readTakes);
-  return (
-    <>
-      <p>
-        {takes.length
-          ? "Regraded locally from your saved notes. Accuracy counts each correct note against all correct, missed and extra notes."
-          : "Complete a piece or a passage to see it here. Up to 20 takes stay on this device. No audio is recorded."}
-      </p>
-      {takes.map((t) => {
-        const piece = pieces.find((p) => p.title === t.piece);
-        if (!piece) return null;
-        const s = replay(t, piece);
-        const r = report(s);
-        const measure = timeline(piece, t.part)[t.first].bar + 1;
-        return (
-          <div className="work" key={t.recorded}>
-            <h3>
-              {t.piece} · {accuracy(s)}%
-            </h3>
-            <small>
-              {new Date(t.recorded).toLocaleString()} · {t.part} · from m.{" "}
-              {measure}
-            </small>
-            <p>
-              {t.mode}
-              {t.mode === "In tempo" ? " · " + t.bpm + " BPM" : ""} · {r.hits}{" "}
-              correct · {r.extras} extra · {r.misses} missed{" "}
-              {r.meanOffset === null
-                ? ""
-                : "· " + r.meanOffset + " ms mean error"}
-            </p>
-          </div>
-        );
-      })}
-      {takes.length > 0 && (
-        <button
-          onClick={() => {
-            if (confirm("Delete saved takes on this device?")) {
-              clearTakes();
-              update([]);
-            }
-          }}
-        >
-          Clear history
-        </button>
-      )}
-    </>
-  );
-}
 createRoot(document.getElementById("root")!).render(<App />);

@@ -60,7 +60,9 @@ const assert = require("node:assert/strict");
       );
     }
     await tap("Profile");
-    await page.getByLabel("One-time code").waitFor();
+    if (new URL(page.url()).hostname.startsWith("notzeke-aria--")) {
+      assert.match(await content("dialog"), /Practice as a guest/);
+    } else await page.getByLabel("One-time code").waitFor();
     await shot("profile");
     await tap("Close");
     await tap("Connect MIDI");

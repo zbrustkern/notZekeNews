@@ -852,3 +852,68 @@ details input {
     padding: 0 4px;
   }
 }
+
+.archive-tools {
+  background: var(--pale);
+  padding: 16px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+}
+.archive-tools p {
+  margin: 6px 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.archive-tools details {
+  margin-top: 12px;
+}
+.archive-tools summary {
+  min-height: 32px;
+  line-height: 32px;
+}
+.archive-tools textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  min-height: 78px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  font: 16px monospace;
+  margin-bottom: 10px;
+}
+.archive-actions,
+.take-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.archive-actions button {
+  min-height: 44px;
+  flex: 1;
+}
+.archive-actions button:not(.primary) {
+  background: var(--paper);
+  color: var(--jade);
+}
+.archive-tools [role],
+.restore-preview {
+  margin: 12px 0 0;
+}
+.archive-tools [role="alert"],
+.clear-history {
+  color: #963c21;
+}
+.take-title b {
+  color: var(--jade);
+}
+
+.only-unsaved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
+}

@@ -23,6 +23,7 @@ type Link =
   | { linked: true; device: string; version: number; profile: Profile | null }
   | { linked: false };
 type Action = "load" | "pair" | "save" | "logout";
+export const guestPreview = location.hostname.startsWith("notzeke-aria--");
 const local = location.origin === "http://localhost:4173";
 const issuer = local ? "http://localhost:3100" : "https://notzeke.com";
 const account = issuer + "/aria";
@@ -35,7 +36,7 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
   const [error, warn] = useState("");
   const pending = useRef(false);
   async function request(action: Action, body: object = {}) {
-    if (pending.current) return;
+    if (guestPreview || pending.current) return;
     pending.current = true;
     setBusy(true);
     notify("");
@@ -120,6 +121,10 @@ export function useProfile(restore: (p: Preferences, paired: boolean) => void) {
     }
   }
   useEffect(() => {
+    if (guestPreview) {
+      setBusy(false);
+      return;
+    }
     void request("load");
     const changed = (event: StorageEvent) => {
       if (event.key === deviceKey || event.key === null) {
