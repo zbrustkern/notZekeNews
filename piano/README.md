@@ -86,3 +86,23 @@ firebase deploy --project notzeke-prod --only hosting --config firebase.json --n
 The shared account backend deploys separately from the [NotZeke repository](https://github.com/zbrustkern/notzeke) through Firebase App Hosting. Aria calls https://notzeke.com/api/aria with a revocable device key stored in this browser. Only the registered origin can read cross-origin API responses. The account page and code issuer live on notzeke.com. Guest practice requires no profile request. New pieces require a matching update to the backend profile validator. No API keys or Firebase credentials belong in this client.
 
 For the browser profile test, start the account repository's demo Auth and Firestore emulators and its local Next server with emulator.env.example on port 3100. Serve the piano preview on port 4173. Run `node piano/checks/profile.cjs` from this repository root. This uses a synthetic Google identity in the emulator and checks device pairing, save, restore, disconnect and single use. Use localhost for both origins. Production accepts only the registered hostnames.
+
+## Checking the piano connection
+
+In **Connect MIDI**, select the piano and play a test key. Aria remembers the verified input locally. Ambiguous or virtual inputs require an explicit choice. If your keyboard sends a layered voice, try just one channel. Keep **All channels** for split keyboards. Input diagnostics separates raw attacks, accepted attacks, note-offs, zero-velocity releases and sustain. The test key and setup notes stay out of the grade.
+
+A detected disconnect, loss of focus, hidden page or failed timed audio stops the take. Check the input, press a test key and restart from the displayed measure. In tempo gives a fresh count-in. History labels interrupted attempts and preserves their partial counts. New backups include local input details for the attempt, with channel, event bytes and timestamps for up to 10,000 relevant messages per take. Device names stay out of backups.
+
+## Offline feasibility preview
+
+Only the dedicated offline build on a separate guest preview or localhost registers a worker. Normal staging and live builds do not install it. Run from the piano directory.
+
+```sh
+npm run build:offline
+node checks/offline-update.cjs
+npm run preview -- --host 127.0.0.1 --port 4197
+```
+
+In another terminal run `node checks/offline.cjs` for two cold browser launches and file recovery using synthetic test data. Run `node checks/instrument.cjs` for instrument lifecycle tests. Each accepts a preview URL. Rebuild with `npm run build` before deploying the normal staging channel.
+
+On iPad, open the offline preview while online. Wait for the cached file count, bookmark the exact address, fully close MIDIWeb, disable network access and reopen the bookmark twice. Check an actual key, Listen, reload and a disposable backup in Files. Importing the same backup should report zero new takes. Keep existing history intact. Cold launch, USB input, audio and recovery are independent observations. If cold launch fails, continue using MIDIWeb with online launch and local backups.

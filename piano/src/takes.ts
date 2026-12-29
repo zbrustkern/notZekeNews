@@ -1,3 +1,8 @@
+import {
+  interruptionText,
+  type Interruption,
+  type MidiEvent,
+} from "./instrument";
 import { accuracy, type Session } from "./v1/practice";
 import { pieces, timeline } from "./v1/music";
 import { report, replay, type Take, type Strike } from "./v1/replay";
@@ -18,7 +23,19 @@ const editions = pieces.map((piece, i) => ({
 export type Context = { fingers: boolean; keyboard: boolean; preview: boolean };
 type Start = Omit<Take, "version" | "events" | "recorded">;
 type Result = ReturnType<typeof report> & { accuracy: number | null };
-type Outcome = "complete" | "hidden" | "stopped";
+type Outcome = "complete" | "hidden" | "stopped" | "interrupted";
+export type InputLog = {
+  channel: number;
+  messages: MidiEvent[];
+  truncated: boolean;
+  interruption: { reason: Interruption; at: number; measure: number } | null;
+};
+export const maxMessages = 10000;
+export function recordMidi(log: InputLog | null, event: MidiEvent) {
+  if (!log) return;
+  if (log.messages.length < maxMessages) log.messages.push(event);
+  else log.truncated = true;
+}
 
 export function beginTake(settings: Start, assistance: Context) {
   const { piece, id, steps } = edition(settings);
@@ -35,7 +52,7 @@ export function beginTake(settings: Start, assistance: Context) {
     firstBar: steps[settings.part][settings.first].bar + 1,
     lastBar: piece.bars.length,
     clock: "clamped-elapsed-ms-v1",
-    rawMidi: null,
+    rawMidi: null as InputLog | null,
     calibration: null,
     assistance: { ...assistance },
     events: [] as Strike[],
@@ -44,7 +61,7 @@ export function beginTake(settings: Start, assistance: Context) {
 export type Draft = ReturnType<typeof beginTake>;
 export function finishTake(draft: Draft, state: Session, outcome: Outcome) {
   // 'at' is elapsed from Start (timed) or first key (Follow). Array order
-  // is authoritative for simultaneous strikes. The v1 adapter has no raw log.
+  // is authoritative for simultaneous strikes. Raw timestamps are separate from the elapsed grading clock.
   return {
     ...draft,
     outcome,
@@ -143,11 +160,43 @@ export function validate(value: unknown): RecordTake {
         t.rubricRev === 1 &&
         t.task === "written",
     );
-    check(
-      t.clock === "clamped-elapsed-ms-v1" &&
-        t.rawMidi === null &&
-        t.calibration === null,
-    );
+    check(t.clock === "clamped-elapsed-ms-v1" && t.calibration === null);
+    if (t.rawMidi !== null) {
+      const log = t.rawMidi;
+      fields(log, "channel messages truncated interruption");
+      check(integer(log.channel, 16) && typeof log.truncated === "boolean");
+      check(Array.isArray(log.messages) && log.messages.length <= maxMessages);
+      let previous = 0;
+      for (const m of log.messages) {
+        fields(m, "status key value deviceMs receivedMs");
+        check(
+          integer(m.status, 191, 128) &&
+            integer(m.key, 127) &&
+            integer(m.value, 127),
+        );
+        check(m.status < 160 || (m.status >= 176 && m.key === 64));
+        check(
+          m.deviceMs === null ||
+            (Number.isFinite(m.deviceMs) && m.deviceMs > 0),
+        );
+        check(Number.isFinite(m.receivedMs) && m.receivedMs >= previous);
+        previous = m.receivedMs;
+      }
+      if (log.interruption !== null) {
+        const i = log.interruption;
+        fields(i, "reason at measure");
+        check(
+          typeof i.reason === "string" &&
+            Object.hasOwn(interruptionText, i.reason),
+        );
+        check(
+          Number.isFinite(i.at) &&
+            i.at >= 0 &&
+            integer(i.measure, piece.bars.length, 1),
+        );
+        check(t.outcome === "interrupted");
+      }
+    }
     check(
       t.firstBar === steps[t.part][t.first].bar + 1 &&
         t.lastBar === piece.bars.length,
@@ -155,6 +204,7 @@ export function validate(value: unknown): RecordTake {
     check(
       t.outcome === "complete" ||
         t.outcome === "hidden" ||
+        (t.outcome === "interrupted" && !!t.rawMidi?.interruption) ||
         t.outcome === "stopped",
     );
     fields(t.assistance, "fingers keyboard preview");

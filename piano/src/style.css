@@ -917,3 +917,75 @@ details input {
   min-height: 44px;
   font-size: 14px;
 }
+
+.port label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0;
+}
+.port select {
+  display: block;
+  margin-top: 5px;
+  font-size: 16px;
+}
+.port-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.port-actions button,
+.diagnostics button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+}
+.diagnostics {
+  font-variant-numeric: tabular-nums;
+  background: var(--pale);
+  padding: 12px 16px;
+  border-radius: 14px;
+}
+.diagnostics summary {
+  line-height: 26px;
+}
+.diagnostics button {
+  background: var(--paper);
+}
+.counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 14px 0;
+}
+.counts b {
+  display: block;
+  font-size: 22px;
+  color: var(--jade);
+}
+.offline-check {
+  position: fixed;
+  z-index: 10;
+  right: 10px;
+  bottom: 10px;
+  width: min(92vw, 370px);
+  max-height: 55vh;
+  overflow: auto;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 24px #172f2e26;
+}
+.offline-check:not([open]) {
+  bottom: auto;
+  top: 65px;
+  width: auto;
+  padding: 7px 12px;
+}
+.offline-check p {
+  font-size: 13px;
+  margin: 8px 0;
+}

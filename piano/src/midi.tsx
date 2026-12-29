@@ -1,75 +1,186 @@
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Copy, Check, PlugZap } from "lucide-react";
 import { nameOf } from "./music";
-import { midiOn } from "./practice";
+import { Instrument, type Interruption, type MidiEvent } from "./instrument";
 
-export function useMidi(onPlay: (pitch: number, now: number) => void) {
-  const [access, setAccess] = useState<MIDIAccess>();
-  const [ports, setPorts] = useState<MIDIInput[]>([]);
-  const [chosen, select] = useState("");
-  const [last, heard] = useState("");
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const handler = useRef(onPlay);
-  handler.current = onPlay;
-  const input = ports.find((p) => p.id === chosen);
-  async function connect() {
-    setBusy(true);
-    setStatus("");
-    try {
-      const midi = await navigator.requestMIDIAccess();
-      setAccess(midi);
-      update(midi);
-    } catch {
-      setStatus(
-        "MIDI access failed. Check the browser’s MIDI permission, reconnect the cable and try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  function update(midi: MIDIAccess) {
-    const list = Array.from(midi.inputs.values()).filter(
-      (p) => p.state !== "disconnected",
-    );
-    setPorts(list);
-    select(
-      (prev) =>
-        list.find((p) => p.id === prev)?.id ??
-        list.find(
-          (p) => !/virtual|midiweb in|network session/i.test(p.name || ""),
-        )?.id ??
-        list[0]?.id ??
-        "",
-    );
-  }
-  useEffect(() => {
-    if (!access) return;
-    access.onstatechange = () => update(access);
-    return () => {
-      access.onstatechange = null;
-    };
-  }, [access]);
-  useEffect(() => {
-    heard("");
-    if (!input) return;
-    input.onmidimessage = (e) => {
-      const pitch = midiOn(e.data);
-      if (pitch === undefined) return;
-      heard(nameOf(pitch));
-      const now = performance.now();
-      handler.current(
-        pitch,
-        e.timeStamp > 0 && Math.abs(e.timeStamp - now) < 300
-          ? e.timeStamp
-          : now,
-      );
-    };
-    return () => {
-      input.onmidimessage = null;
-    };
-  }, [input]);
-  return { input, chosen, select, ports, last, busy, status, connect, access };
+export function useMidi(
+  onInterrupt: (reason: Interruption) => void,
+  onMessage: (event: MidiEvent, play: boolean) => void,
+) {
+  const [, update] = useState(0);
+  const handlers = useRef({ onInterrupt, onMessage });
+  handlers.current = { onInterrupt, onMessage };
+  const [midi] = useState(
+    () =>
+      new Instrument(
+        () => update((i) => i + 1),
+        (reason) => handlers.current.onInterrupt(reason),
+        (event, play) => handlers.current.onMessage(event, play),
+      ),
+  );
+  useEffect(() => () => midi.dispose(), [midi]);
+  return midi;
+}
+
+function Diagnostics({ midi }: { midi: Instrument }) {
+  const s = midi.signal;
+  const last = s.last;
+  const notes = Array.from(
+    s.held,
+    ([channel, keys]) =>
+      "Ch " + channel + " · " + Array.from(keys, nameOf).join(" "),
+  );
+  return (
+    <details className="diagnostics">
+      <summary>Input diagnostics</summary>
+      <div className="counts">
+        <div>
+          <b>{s.on}</b>Note-ons
+        </div>
+        <div>
+          <b>{s.accepted}</b>Accepted
+        </div>
+        <div>
+          <b>{s.filtered}</b>Filtered
+        </div>
+        <div>
+          <b>{s.off}</b>Note-offs
+        </div>
+        <div>
+          <b>{s.zero}</b>Zero velocity
+        </div>
+        <div>
+          <b>{s.sustain}</b>Pedal events
+        </div>
+      </div>
+      <p className="fine">
+        Held keys · {notes.join(", ") || "None"}
+        <br />
+        Sustain ·{" "}
+        {s.pedals.size ? "Down on " + Array.from(s.pedals).join(", ") : "Up"}
+      </p>
+      {last && (
+        <p className="fine">
+          Last message · Ch {(last.status & 15) + 1} · {last.status} /{" "}
+          {last.key} / {last.value}
+          <br />
+          Device ·{" "}
+          {last.deviceMs === null
+            ? "Unavailable"
+            : last.deviceMs.toFixed(1) + " ms"}{" "}
+          · Received · {last.receivedMs.toFixed(1)} ms
+        </p>
+      )}
+      <button onClick={() => midi.resetCounts()}>Reset counters</button>
+      <p className="fine">
+        Release keys and pedal before resetting. Play 20 single notes, 30
+        repeats and ten four-note chords for 90 attacks. Setup notes stay out of
+        your grade.
+      </p>
+    </details>
+  );
+}
+
+export function PortPanel({
+  midi,
+  close,
+}: {
+  midi: Instrument;
+  close?: () => void;
+}) {
+  return (
+    <div className="port">
+      {midi.ports.length > 0 ? (
+        <>
+          <label>
+            Piano input
+            <select
+              value={midi.input?.id || ""}
+              onChange={(e) => midi.select(e.target.value)}
+            >
+              <option disabled value="">
+                Choose an input
+              </option>
+              {midi.ports.map((p, i) => (
+                <option key={p.id} value={p.id}>
+                  {p.name || "Input"}
+                  {midi.ports.filter((q) => q.name === p.name).length > 1
+                    ? " · " + (i + 1)
+                    : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {midi.input && (
+            <label>
+              MIDI channel
+              <select
+                value={midi.channel}
+                onChange={(e) => midi.setChannel(Number(e.target.value))}
+              >
+                <option value="0">All channels</option>
+                {Array.from({ length: 16 }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    Channel {i + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p role="status" className="signal">
+            {midi.phase === "opening"
+              ? "Opening input…"
+              : midi.last !== undefined
+                ? "✓ Received " + nameOf(midi.last)
+                : midi.phase === "testing"
+                  ? "Press a key to check the connection."
+                  : !midi.input
+                    ? "Choose your piano above."
+                    : ""}
+          </p>
+          {midi.channel === 0 && !!midi.signal.suggestedChannel && (
+            <p>
+              Repeated notes arrived on two channels together. If your piano is
+              layered, try channel {midi.signal.suggestedChannel}.
+            </p>
+          )}
+        </>
+      ) : (
+        midi.access && <p>No input detected. Check power and the USB cable.</p>
+      )}
+      {midi.status && <p role="alert">{midi.status}</p>}
+      <div className="port-actions">
+        {close && midi.phase === "verified" && (
+          <button className="primary" onClick={close}>
+            Back to practice
+          </button>
+        )}
+        <button
+          className={midi.access ? "" : "primary"}
+          disabled={midi.busy}
+          onClick={() => midi.connect()}
+        >
+          <PlugZap size={18} />
+          {midi.busy
+            ? "Requesting access…"
+            : midi.access
+              ? "Rescan inputs"
+              : "Allow MIDI access"}
+        </button>
+        {close && midi.access && (
+          <button
+            onClick={() => {
+              midi.useTouch();
+              close();
+            }}
+          >
+            Use touch only
+          </button>
+        )}
+      </div>
+      {midi.access && <Diagnostics midi={midi} />}
+    </div>
+  );
 }
 
 export function MidiSetup({
@@ -92,55 +203,7 @@ export function MidiSetup({
         Turn the piano on and leave its own sound enabled.
       </p>
       {supported ? (
-        <div className="port">
-          {midi.ports.length > 0 ? (
-            <>
-              <label>
-                Piano input
-                <select
-                  value={midi.chosen}
-                  onChange={(e) => midi.select(e.target.value)}
-                >
-                  {midi.ports.map((p, i) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name || "Input " + (i + 1)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p role="status" className="signal">
-                {midi.last
-                  ? "✓ Received " + midi.last
-                  : "Press a key to check the connection."}
-              </p>
-              <button className="primary" onClick={close}>
-                Back to practice
-              </button>
-            </>
-          ) : (
-            <>
-              {midi.access && (
-                <p>
-                  No input detected. Check power and the USB cable, then try
-                  again.
-                </p>
-              )}
-              <button
-                className="primary"
-                onClick={midi.connect}
-                disabled={midi.busy}
-              >
-                <PlugZap size={18} />
-                {midi.busy
-                  ? "Requesting access…"
-                  : midi.access
-                    ? "Rescan inputs"
-                    : "Allow MIDI access"}
-              </button>
-            </>
-          )}
-          {midi.status && <p role="alert">{midi.status}</p>}
-        </div>
+        <PortPanel midi={midi} close={close} />
       ) : (
         <>
           <h3>Use MIDIWeb on iPad</h3>

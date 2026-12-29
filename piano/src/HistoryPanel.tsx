@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { interruptionText } from "./instrument";
 import { Copy, Download, Upload, Trash2 } from "lucide-react";
 import {
   backup,
@@ -24,7 +25,7 @@ function TakeRow({ take: t, label }: { take: RecordTake; label: string }) {
         <h3>{t.piece}</h3>
         <b>
           {!complete
-            ? t.outcome === "hidden"
+            ? t.outcome === "hidden" || t.outcome === "interrupted"
               ? "Interrupted"
               : "Stopped"
             : r.accuracy === null
@@ -42,6 +43,13 @@ function TakeRow({ take: t, label }: { take: RecordTake; label: string }) {
         {r.extras} extra · {r.misses} missed
         {r.meanOffset !== null && " · " + r.meanOffset + " ms mean error"}
       </p>
+      {t.version === 2 && t.rawMidi?.interruption && (
+        <p>
+          {interruptionText[t.rawMidi.interruption.reason]} · m.{" "}
+          {t.rawMidi.interruption.measure} ·{" "}
+          {(t.rawMidi.interruption.at / 1000).toFixed(1)} s
+        </p>
+      )}
       <small>
         {label}
         {input.size > 1
@@ -51,6 +59,10 @@ function TakeRow({ take: t, label }: { take: RecordTake; label: string }) {
             : input.has("midi")
               ? " · MIDI"
               : ""}
+        {t.version === 2 && t.rawMidi?.channel
+          ? " · Ch " + t.rawMidi.channel
+          : ""}
+        {t.version === 2 && t.rawMidi?.truncated && " · Partial MIDI log"}
         {t.version === 2 && t.assistance.preview && " · Preview played"}
       </small>
     </article>

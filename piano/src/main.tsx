@@ -41,21 +41,28 @@ import {
 import {
   report,
   beginTake,
+  recordMidi,
   finishTake,
   type Draft,
   type Snapshot,
 } from "./takes";
 import { saveTake } from "./archive";
 import { HistoryPanel } from "./HistoryPanel";
-import { MidiSetup, useMidi } from "./midi";
+import {
+  interruptionText,
+  type Interruption,
+  type MidiEvent,
+} from "./instrument";
+import { MidiSetup, PortPanel, useMidi } from "./midi";
 import { Score } from "./Score";
-import { silence, sound, unlock } from "./sound";
+import { audibleClock, watchAudio, silence, sound, unlock } from "./sound";
 import {
   guestPreview,
   ProfilePanel,
   useProfile,
   type Preferences,
 } from "./profile";
+import { offlineTest, OfflineCheck } from "./offline";
 import "./style.css";
 
 function Modal({
@@ -169,6 +176,16 @@ function App() {
   const frame = useRef<HTMLDivElement>(null);
   const take = useRef<Draft | undefined>(undefined);
   const epoch = useRef(0);
+  const lastUpdate = useRef(0);
+  const attempt = useRef(0);
+  const starting = useRef<boolean | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [pause, setPause] = useState<{
+    reason: Interruption;
+    measure: number;
+    preview: boolean;
+    requireKey: boolean;
+  }>();
   const clearKey = useRef<number>(0);
   const steps = useMemo(() => timeline(piece, part), [piece, part]);
   const ms = 60000 / bpm;
@@ -222,7 +239,11 @@ function App() {
   useEffect(() => {
     if (completed) persist(completed);
   }, [completed]);
-  function reset(index = 0, reason: "stopped" | "hidden" = "stopped") {
+  function reset(index = 0, reason: "stopped" | "interrupted" = "stopped") {
+    attempt.current++;
+    starting.current = null;
+    setWaiting(false);
+    clearTimeout(clearKey.current);
     silence();
     if (take.current) {
       persist(finishTake(take.current, live.current, reason));
@@ -232,6 +253,27 @@ function App() {
     render(live.current);
     flash(null);
     open("");
+  }
+  function interrupt(reason: Interruption) {
+    const curr = live.current;
+    const preview = curr.status === "listening" || starting.current === true;
+    if (!take.current && !preview && starting.current === null) return;
+    const measure = steps[curr.index].bar + 1;
+    const index = steps.findIndex((step) => step.bar === measure - 1);
+    const requireKey = midi.required && !preview;
+    if (take.current?.rawMidi) {
+      const at = performance.now() - epoch.current;
+      take.current.rawMidi.interruption = {
+        reason,
+        measure,
+        at: Number.isFinite(at) ? Math.max(0, at) : curr.clock,
+      };
+    }
+    reset(index, "interrupted");
+    if (requireKey) midi.recheck();
+    else midi.signal.clearKeys();
+    setPause({ reason, measure, preview, requireKey });
+    open("Practice paused");
   }
   function seek(bar: number) {
     const index = steps.findIndex((x) => x.bar === bar);
@@ -243,6 +285,12 @@ function App() {
       { piece: piece.title, part, bpm, mode, first },
       { fingers, keyboard: keys, preview: previewed.current.has(piece.title) },
     );
+    take.current.rawMidi = {
+      channel: midi.channel,
+      messages: [],
+      truncated: false,
+      interruption: null,
+    };
   }
   function expose(hint: "fingers" | "keyboard") {
     if (take.current) take.current.assistance[hint] = true;
@@ -256,15 +304,52 @@ function App() {
       open("Session complete");
     }
   }
-  function hit(note: number, now: number, via: "touch" | "midi") {
-    if (modal || listen || live.current.status === "done") return;
+  function clockLost(now: number) {
+    // A stalled UI must not close a group of windows before the scheduler
+    // sees the gap. This is an interruption guard, not a grading tolerance.
+    return (
+      !Number.isFinite(now) ||
+      now < lastUpdate.current ||
+      now - lastUpdate.current > Math.min(500, ms)
+    );
+  }
+  function hit(
+    note: number,
+    now: number,
+    via: "touch" | "midi",
+    event?: MidiEvent,
+  ) {
+    if (
+      modal ||
+      listen ||
+      document.hidden ||
+      starting.current !== null ||
+      live.current.status === "done"
+    )
+      return;
+    if (live.current.status === "running") {
+      if (!audibleClock()) return interrupt("audio");
+      if (clockLost(performance.now())) return interrupt("clock");
+      if (midi.required && !midi.available()) return interrupt("disconnect");
+    }
     touched.current = true;
-    if (via === "touch") sound(note, 0.52);
+    if (via === "touch") {
+      const id = attempt.current;
+      void unlock()
+        .then(() => {
+          if (attempt.current === id) sound(note, 0.52);
+        })
+        .catch(() => {
+          if (attempt.current === id && live.current.status === "running")
+            interrupt("audio");
+        });
+    }
     flash(note);
     clearTimeout(clearKey.current);
     clearKey.current = window.setTimeout(() => flash(null), 320);
     if (mode === "In tempo" && live.current.status === "ready") return;
     if (!take.current) begin(live.current.index, now);
+    if (event) recordMidi(take.current!.rawMidi, event);
     const prev = take.current!.events.at(-1)?.at ?? 0;
     // Do not backdate a delayed MIDI event across a window already graded by the timer.
     const at = Math.max(now - epoch.current, prev, live.current.clock);
@@ -272,12 +357,47 @@ function App() {
     playNote(live.current, steps, note, ms, at);
     publish();
   }
-  const midi = useMidi((note, now) => hit(note, now, "midi"));
-  function run(preview: boolean) {
-    unlock();
-    const index = s.status === "done" ? 0 : s.index;
+  const midi = useMidi(interrupt, (event, play) => {
+    if (modal || document.hidden) return;
+    if (!play) {
+      if (take.current) recordMidi(take.current.rawMidi, event);
+      return;
+    }
+    const { key, deviceMs, receivedMs } = event;
+    hit(
+      key,
+      deviceMs !== null && Math.abs(deviceMs - receivedMs) < 300
+        ? deviceMs
+        : receivedMs,
+      "midi",
+      event,
+    );
+  });
+  async function run(preview: boolean) {
+    const index = live.current.status === "done" ? 0 : live.current.index;
+    if (!preview && (midi.required || midi.input) && !midi.available()) {
+      open("Connect MIDI");
+      return;
+    }
     reset(index);
+    const id = attempt.current;
+    starting.current = preview;
+    setWaiting(true);
+    try {
+      await unlock();
+    } catch {
+      if (id === attempt.current) interrupt("audio");
+      return;
+    }
+    if (id !== attempt.current) return;
+    if (document.hidden) return interrupt("hidden");
+    if (!audibleClock()) return interrupt("audio");
+    if (!preview && midi.required && !midi.available())
+      return interrupt("disconnect");
+    starting.current = null;
+    setWaiting(false);
     const now = performance.now();
+    lastUpdate.current = now;
     if (!preview) begin(index, now);
     else {
       previewed.current.add(piece.title);
@@ -292,9 +412,17 @@ function App() {
     const stop = piece.bars.length * piece.meter;
     let nextNote = curr.from;
     let nextClick = curr.downbeat - piece.meter;
+
     const update = () => {
       if (curr !== live.current || curr.status === "done") return;
-      const now = performance.now() - epoch.current;
+      if (document.hidden) return interrupt("hidden");
+      if (!audibleClock()) return interrupt("audio");
+      if (!listen && midi.required && !midi.available())
+        return interrupt("disconnect");
+      const clock = performance.now();
+      if (clockLost(clock)) return interrupt("clock");
+      lastUpdate.current = clock;
+      const now = clock - epoch.current;
       const beat = (now - curr.start) / ms;
       if (listen) {
         if (beat >= stop) {
@@ -335,22 +463,41 @@ function App() {
       )
         publish();
     };
+    update();
     const interval = setInterval(update, 16);
 
     return () => clearInterval(interval);
   }, [active, listen, steps, ms]);
+  const interruptionHandler = useRef(interrupt);
+  interruptionHandler.current = interrupt;
   useEffect(() => {
-    const hide = () => {
-      if (
-        document.hidden &&
-        (take.current || live.current.status === "listening")
-      ) {
-        reset(live.current.index, "hidden");
-      }
+    const lost = (reason: Interruption) => {
+      midi.signal.clearKeys();
+      interruptionHandler.current(reason);
     };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, []);
+    const onBlur = () => lost("blur");
+    const onHide = () => lost("hidden");
+    const onFocus = () => midi.refresh();
+    const visibility = () => (document.hidden ? onHide() : onFocus());
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("focus", onFocus);
+    const unwatch = watchAudio(() => {
+      if (
+        live.current.status === "running" ||
+        live.current.status === "listening"
+      )
+        lost("audio");
+    });
+    return () => {
+      unwatch();
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [midi]);
   useLayoutEffect(() => {
     const watcher = new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
@@ -360,7 +507,7 @@ function App() {
     return () => watcher.disconnect();
   }, []);
   function panel(title: string) {
-    if (active) reset(s.index);
+    if (active || starting.current !== null) reset(s.index);
     open(title);
   }
   const last = piece.bars.length;
@@ -392,6 +539,7 @@ function App() {
         touched.current = true;
       }}
     >
+      {offlineTest && <OfflineCheck />}
       <header>
         <div className="inner">
           <div className="brand">
@@ -425,12 +573,12 @@ function App() {
             </button>
           </nav>
           <button
-            className={"midi" + (midi.last ? " connected" : "")}
+            className={"midi" + (midi.phase === "verified" ? " connected" : "")}
             onClick={() => panel("Connect MIDI")}
           >
             <Piano />
             <span>
-              {midi.last
+              {midi.phase === "verified"
                 ? midi.input?.name || "MIDI active"
                 : midi.input
                   ? "Test MIDI"
@@ -462,16 +610,22 @@ function App() {
         <div className="inner">
           <button
             className="primary"
-            onClick={() => (active ? reset(s.index) : run(mode === "Follow"))}
+            onClick={() =>
+              active || waiting ? reset(s.index) : run(mode === "Follow")
+            }
           >
-            {active ? (
+            {active || waiting ? (
               <Square fill="currentColor" />
             ) : (
               <Play fill="currentColor" />
             )}
-            {active ? "Stop" : mode === "Follow" ? "Listen" : "Start"}
+            {active || waiting
+              ? "Stop"
+              : mode === "Follow"
+                ? "Listen"
+                : "Start"}
           </button>
-          {mode === "In tempo" && !active && (
+          {mode === "In tempo" && !active && !waiting && (
             <button aria-label="Listen" onClick={() => run(true)}>
               <Headphones />
             </button>
@@ -482,7 +636,7 @@ function App() {
           <div className="divide" />
           <div className="tempo">
             <button
-              disabled={active || bpm <= 40}
+              disabled={active || waiting || bpm <= 40}
               onClick={() => tempo(Math.max(40, bpm - 4))}
               aria-label="Slower"
             >
@@ -495,7 +649,7 @@ function App() {
               {bpm} <small>BPM</small>
             </button>
             <button
-              disabled={active || bpm >= 144}
+              disabled={active || waiting || bpm >= 144}
               onClick={() => tempo(Math.min(144, bpm + 4))}
               aria-label="Faster"
             >
@@ -665,6 +819,58 @@ function App() {
                   )}
                 </div>
               ))}
+            </>
+          )}
+          {modal === "Practice paused" && pause && (
+            <>
+              <h3>
+                {interruptionText[pause.reason]} · Measure {pause.measure}
+              </h3>
+              <p>
+                {pause.preview
+                  ? "Playback stopped."
+                  : pause.reason === "audio"
+                    ? "Check the iPad audio output. Tap restart to enable sound again, or use Follow without a click."
+                    : "Your take stopped here. The remaining measures are ungraded."}
+              </p>
+              {pause.requireKey && <PortPanel midi={midi} />}
+              <div className="port-actions">
+                <button
+                  className="primary"
+                  disabled={pause.requireKey && midi.phase !== "verified"}
+                  onClick={() => {
+                    if (pause.preview || mode === "In tempo")
+                      void run(pause.preview);
+                    else reset(live.current.index);
+                  }}
+                >
+                  {pause.preview
+                    ? "Restart Listen"
+                    : mode === "In tempo"
+                      ? "Restart with count-in"
+                      : "Restart measure"}
+                </button>
+                {pause.requireKey && (
+                  <button
+                    onClick={() => {
+                      midi.useTouch();
+                      reset(live.current.index);
+                    }}
+                  >
+                    Use touch only
+                  </button>
+                )}
+                {pause.reason === "audio" && mode === "In tempo" && (
+                  <button
+                    onClick={() => {
+                      setMode("Follow");
+                      reset(live.current.index);
+                    }}
+                  >
+                    Use Follow
+                  </button>
+                )}
+              </div>
             </>
           )}
           {modal === "Connect MIDI" && (

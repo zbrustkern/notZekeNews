@@ -1,25 +1,57 @@
 // Lightweight piano-like monitor for the score and touch keys. The MIDI input is silent.
 let context: AudioContext | undefined;
 let bus: GainNode;
-export function unlock() {
-  if (!context) context = new AudioContext();
-  if (!bus) {
-    bus = context.createGain();
-    bus.connect(context.destination);
+let listener: (() => void) | undefined;
+export function watchAudio(onLost: () => void) {
+  listener = onLost;
+  return () => {
+    if (listener === onLost) listener = undefined;
+  };
+}
+export function audibleClock() {
+  return context?.state === "running" && Number.isFinite(context.currentTime);
+}
+export async function unlock() {
+  if (!context || context.state === "closed") {
+    const next = new AudioContext();
+    context = next;
+    bus = next.createGain();
+    bus.connect(next.destination);
+    next.onstatechange = () => {
+      if (next === context && !audibleClock()) listener?.();
+    };
   }
-  if (context.state === "suspended") void context.resume();
-  return context;
+  const current = context;
+  if (!audibleClock()) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        current.resume(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Error("Audio timeout")), 3000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (current !== context || !audibleClock()) throw Error("Audio unavailable");
+  return current;
 }
 export function silence() {
-  if (!context) return;
+  if (!context || context.state === "closed") return;
   const old = bus;
-  old.gain.setTargetAtTime(0, context.currentTime, 0.008);
-  setTimeout(() => old.disconnect(), 80);
+  if (!audibleClock()) old.disconnect();
+  else {
+    old.gain.setTargetAtTime(0, context.currentTime, 0.008);
+    setTimeout(() => old.disconnect(), 80);
+  }
   bus = context.createGain();
   bus.connect(context.destination);
 }
 export function sound(n: number, length: number, delay = 0, click = false) {
-  const ctx = unlock();
+  const ctx = context;
+  if (!ctx || !audibleClock()) return;
   const t = ctx.currentTime + Math.max(0, delay);
   const f = 440 * 2 ** ((n - 69) / 12);
   const sustain = Math.min(3, length);

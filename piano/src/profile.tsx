@@ -23,7 +23,9 @@ type Link =
   | { linked: true; device: string; version: number; profile: Profile | null }
   | { linked: false };
 type Action = "load" | "pair" | "save" | "logout";
-export const guestPreview = location.hostname.startsWith("notzeke-aria--");
+export const guestPreview =
+  import.meta.env.MODE === "offline" ||
+  location.hostname.startsWith("notzeke-aria--");
 const local = location.origin === "http://localhost:4173";
 const issuer = local ? "http://localhost:3100" : "https://notzeke.com";
 const account = issuer + "/aria";
